@@ -28,6 +28,7 @@
     "cloud-sync.mjs",
     "registry-entry.json",
     "README.md",
+    "agent.md",
     "CHANGELOG.md",
     "install.md",
     "docs/cloud-deploy.md"
