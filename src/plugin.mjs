@@ -61,8 +61,19 @@ const modelEntry = (m) => ({
   // 倍率是豆包相对订阅的扣费系数，与 cost（每百万 token 单价）量纲不同：
   // 只放 rate，cost 一律 0 不编造价格。上游没给倍率时为 null。
   cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-  ...(Number.isFinite(m.rate) ? { rate: m.rate } : {}),
+  // P8 [2026-12-11 实测]：宿主把模型条目存成**扁平**形态（image / inputs / outputs，
+  // 并带 imageSaid / inputsSaid / outputsSaid 标记），不认 capabilities 嵌套。
+  // 缺少这些扁平字段时，宿主会按默认把 rate 写成 0，倍率因此丢失。
+  ...(Number.isFinite(m.rate) ? { rate: m.rate, rateWas: Number.isFinite(m.rateWas) ? m.rateWas : 0, free: false } : {}),
   limit: { context: m.context, output: m.output },
+  // 宿主读的扁平能力位。
+  reasoning: !!m.reasoning,
+  image: !!m.vision,
+  inputs: m.vision ? ["text", "image"] : ["text"],
+  outputs: ["text"],
+  fast: false,
+  variants: [],
+  released: "",
   capabilities: {
     temperature: true,
     reasoning: !!m.reasoning,
@@ -234,10 +245,28 @@ function makeLoaderFetch(getServices) {
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
 
     // GET /v1/models —— 直接从服务层目录出清单
+    // P7 [2026-12-11 实测]：宿主会拿这个探测结果去校验模型卡片。
+    // 旧写法只回 id/object/owned_by，倍率信息没从这里过去，宿主就以为该模型没有 rate。
+    // 现在：把目录里的 rate / 上下文窗口一并带出，与 config() 里的值保持同源。
     if (method === "GET" && /\/models$/.test(path)) {
       const ids = services.catalog();
+      const snap = services.snapshot?.() ?? {};
+      const byId = new Map((snap.modelDetails ?? []).map((d) => [d.id, d]));
       return new Response(
-        JSON.stringify({ object: "list", data: ids.map((id) => ({ id, object: "model", owned_by: "doubaoegg" })) }),
+        JSON.stringify({
+          object: "list",
+          data: ids.map((id) => {
+            const d = byId.get(id) ?? {};
+            const row = { id, object: "model", owned_by: "doubaoegg" };
+            if (Number.isFinite(d.rate)) {
+              row.rate = d.rate;
+              row.rateWas = Number.isFinite(d.rateWas) ? d.rateWas : 0;
+              row.free = d.rate === 0;
+            }
+            if (typeof d.rateText === "string" && d.rateText) row.rateText = d.rateText;
+            return row;
+          }),
+        }),
         { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }
       );
     }
@@ -354,25 +383,43 @@ export const DoubaoEggPlugin = async (input = {}, options = {}) => {
       }
       cfg.provider ??= {};
       const was = cfg.provider[PROVIDER_ID] ?? {};
+      // P6 [2026-12-11 实测]：旧写法先 ...was 再蒸发，上一次落盘的模型表（rate=0）
+      // 会把新拉到的真实倍率永久压下去。所以先提取、后覆写：
+      // 其他字段从 was 继承，models 与 options 由本次计算出的值覆盖。
       cfg.provider[PROVIDER_ID] = {
+        ...was,
         name: "Doubao Work Egg",
         npm: NPM,
         // api 仅作宿主显示/探测用占位——真实转发由 auth.loader 的 fetch 进程内完成，
         // 统一走 Magpie 自己的网关，不再暴露本机 43861 模型端口。【对齐 zfr plugin.mjs:92】
         api: "https://doubaoegg.local/v1",
-        ...was,
         // 把 plugins.json 的 options 原样回写，宿主才能用 optionValue() 取到。
         // 之前漏了这一步，dataDir/panelPort 在宿主侧永远取不到。
         options: { ...(was.options ?? {}), ...(options ?? {}) },
-        models: { ...modelsAsConfig(), ...(was.models ?? {}) },
+        // P6 [2026-12-11 实测]：旧写法把 was.models 展开在后，
+        // 会把上一次落盘的 rate=0 永久覆盖掉新拉到的真实倍率。
+        // 现在：新目录在后展开，真实 rate 优先；宿主补的其他字段（如权限标记）仍保留。
+        models: { ...(was.models ?? {}), ...modelsAsConfig() },
       };
     },
 
     // ② provider：模型清单（api.url 均为真实 chat 端点）
+    // P5 [2026-12-11 实测]：宿主会把 provider.models 传成**空数组**。
+    // 旧写法 `provider?.models ?? modelsAsConfig()` 里 `??` 只对 null/undefined 回落，
+    // 空数组照样返回，宿主拿到空表后按默认填 rate=0，
+    // 面板里模型卡片就没有倍率（或显示 0）。
+    // 现在：只要宿主传来的表是空 / 非对象，一律用插件自己的目录。
     provider: {
       id: PROVIDER_ID,
       async models(provider) {
-        return provider?.models ?? modelsAsConfig();
+        // P9 [2026-12-11 实测：真正的固化环。宿主会把它上一次落盘的模型表
+        // （rate 已被写成 0）作为 provider.models 传回来。若「非空就沿用」，
+        // 那个 0 就永远压着真实倍率，面板永远显示不出来。
+        // 正确语义：插件自己算的目录优先，宿主旧表只补插插件没有的 id。
+        const mine = modelsAsConfig();
+        const theirs = provider?.models;
+        const usable = theirs && typeof theirs === "object" && !Array.isArray(theirs) && Object.keys(theirs).length > 0;
+        return usable ? { ...theirs, ...mine } : mine;
       },
     },
 

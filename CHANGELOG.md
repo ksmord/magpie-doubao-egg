@@ -2,7 +2,7 @@
 
 ## 0.1.2
 
-库目录漂移修复、浏览器复用、上游 token 记账接入、孤儿 chromium 清扫。
+库目录漂移修复、浏览器复用、上游 token 记账接入、孤儿 chromium 清扫、模型倍率落盘。
 
 ### 修复
 - **dataDir 非字符串值导致库目录分叉（P1）**：`plugins.json` 里 `"dataDir": false` 被 `String(false)` 变成字面路径 `false`，库落到 `~/.config/magpie/false` 而 `PROVIDER_ID` 默认是 `doubaoegg`，两份 vault 长期并存。`resolveDataDir()` 现在拒绝非字符串与 `true/false/on/off/null/undefined` 类伪路径，一律回落到私有默认目录。
@@ -10,13 +10,14 @@
 - **并发请求互相打断（P2b/P2c）**：`window.__dwChat` 单槽导致复用后串台，改为按请求 `slot` 分槽；`this.queue` 原先只串建流阶段，流本体在锁外跑，第二个请求的 `Page.navigate` 会打断第一个的页面内 `fetch`，改为锁覆盖整条流生命周期（`gate` 在 stream end/cancel/error 时解锁）。
 - **usage 恒为 0（P3）**：上游 SSE 没有 `token`/`usage` 字段，但 `STREAM_CHUNK` 的 `patch_object=50` 带 `ext.context_window_usage`（JSON 字符串 `{system_prompt,messages,skills,tools,total_window_size}`）。新增 `parseContextUsage()` 解出并映射为 `prompt_tokens`，`services.chat` 透传 `usage`，`loaderFetch` 与 `model-api` 双路径落进响应体。`completion_tokens` 由字符估算并标 `estimated`，不冒充实测。
 - **孤儿 chromium 与 profile 残留（P4）**：宿主被 `SIGKILL` 时 `hookExit` 不触发，detached chromium 被 reparent 到 pid 1，`dw-chat-*` 临时目录留在 `/data/data/com.termux/files/usr/tmp`。新增 `native/orphan-sweep.mjs`：只识别 `--user-data-dir` 落在 `tmpdir()/dw-chat-` 下且 `ppid===1` 的主进程，SIGKILL 后连 profile 目录一起删；活着的实例由各自 `ChatBrowser` 管，不误杀。`ensureGateway()` 起网关前扫一次。
+- **模型倍率在面板/宿主里显示不出来（P5–P9）**：三处独立缺陷叠加。(a) `provider.models` 收到宿主回传的空数组时，`??` 只对 null/undefined 回落，空数组照样返回，宿主拿到空表按默认填 `rate=0`；(b) `config()` 里 `...was.models` 展开在后，把上一次落盘的 `rate=0` 永久压住新拉到的真实倍率；`provider.models` 又「非空就沿用」宿主旧表，形成固化环；(c) `modelEntry` 只给了 `capabilities` 嵌套，而宿主存盘读的是扁平字段 `inputs`/`outputs`/`image`/`fast`/`variants`/`released`。修法：插件目录优先覆盖同名 id、宿主旧表只补位未知 id；`modelEntry` 补齐扁平字段；`loaderFetch` 的 `GET /v1/models` 带上 `rate`/`rateWas`/`free`/`rateText`。实测落盘：`5=0.65`、`seed-lite-7b=0.01`、`person-glm-5-4=0.8`、`person-qwen4-max=0.47`、`person-kimi-k3-1-pro=0.95`、`person-kimi-k3-1-pro-highspeed=1.44`。
 
 ### 实测数据（2026-12-11）
 - 上游原始帧：`{"system_prompt":6257,"messages":12060,"skills":0,"tools":20808,"total_window_size":256000}` → `prompt_tokens=39125`。
 - 网关回包：非流式 `prompt_tokens=40979`、`completion_tokens=2`；流式末帧 `prompt_tokens=40630`、`completion_tokens=1`。
 - 并发三路：`1/2/3` 各自正确，无串台，总耗时 34245 ms（串行排队）。
 - 空闲回收：130 秒后 chromium 主进程清零、`dw-chat-*` 临时目录自动删除。
-- 单测：`83/83 pass`（新增 `test/usage-context-window.test.mjs`、`test/orphan-sweep.test.mjs` 共 8 条）。
+- 单测：`86/86 pass`（新增 `test/usage-context-window.test.mjs`、`test/orphan-sweep.test.mjs`、`test/rate-merge.test.mjs`）。
 
 ---
 
