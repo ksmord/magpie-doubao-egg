@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # magpie-doubao-egg
 
 <img src="./assets/icon.svg" width="96" align="right" alt="magpie-doubao-egg" />
@@ -59,6 +61,18 @@ pkg install -y chromium
 | 云端部署 | 面板默认只监听 `127.0.0.1`。远程访问需反代终止 TLS 并注入 `Host` / `Origin` / `X-Doubao-Egg-Token`，详见 [`docs/cloud-deploy.md`](docs/cloud-deploy.md) |
 | 零依赖 | 纯 Node ≥22 标准库，无 npm 运行依赖（**签到额外需要系统 chromium，见下**） |
 
+## 免客户端部署（无图形界面也可）
+
+不需要装豆包客户端，也不需要桌面环境：
+
+1. 装插件：`magpie plugin add github:ksmord/magpie-doubao-egg`，在 Magpie 添加 **Doubao Work Egg** 供应商。
+2. 签 Key：面板「密钥」页签发 `sk-de-` 开头的 Key，填进供应商即可用 `/v1`。
+3. 补账号：有浏览器时面板「账号」页登录；无图形界面时在别的机器导出 `doubao-accounts-*.json`，再 `/api/backup/preview` 取 token → `/api/backup/import` 提交。
+4. 只转发模型：到此为止，Node ≥22 足够。
+5. 要自动签到：加装系统 chromium（`pkg install -y chromium` 或 `DW_CHROME_BIN`），并保持网关进程常驻（调度器 25 秒 tick，默认 `09:30` Asia/Shanghai）。
+
+完整运行手册见 [`agent.md`](agent.md)。
+
 ## 插件钩子
 
 | 钩子 | 实现 |
@@ -91,4 +105,9 @@ node test/smoke-plugin.test.mjs   # 端到端冒烟：真起网关真发请求
 
 ## 许可
 
-MIT
+本仓库以 **AGPL-3.0-only**（GNU Affero General Public License v3.0，仅此版本）发布，SPDX 标识 `AGPL-3.0-only`。
+
+- 正文：`LICENSE`，同版副本 `LICENSES/AGPL-3.0-only.txt`，sha256 `0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0`。
+- 每个源文件带 `SPDX-FileCopyrightText` / `SPDX-License-Identifier: AGPL-3.0-only` 头；不可注释文件用同名 `.license` 伴生（REUSE 3.3 布局）。
+- **§13 远程网络交互**：若你把修改版作为网络服务对外提供，须向所有远程使用者显著提供获取该版本 Corresponding Source 的途径。本仓库面板内置入口读环境变量 `DW_SOURCE_URL`，未设时回落到 `package.json.repository`。
+- 想要 `or-later` 语义请自行 fork 并把标识改为 `AGPL-3.0-or-later`；本仓库不授权后续版本。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // Shared presentation logic. No credentials, DOM dependencies or remote requests.
 export const isReady = a => a.enabled && a.available && a.routable;
 export const needsAttention = a => !a.available || (a.enabled && !a.routable) || ['pending','unknown','submitting','error','captcha'].includes(a.attempt);

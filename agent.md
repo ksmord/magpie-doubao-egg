@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # agent.md — 部署与自动签到运行手册
 
 > 项目：`magpie-doubao-egg`（Doubao Work Egg）
@@ -12,7 +14,7 @@
 - 要做**自动签到**：额外需要 **可执行的无头 Chromium**，以及已登录豆包账号的 Cookie（会话中必须含 `sessionid`）。
 - 自动签到不是系统 cron：调度器运行在网关进程内，每 25 秒 tick 一次，按 `Asia/Shanghai` 时区的 `scheduler.time`（默认 `09:30`）执行；**网关进程必须常驻**。
 - 无图形界面的服务器：在有浏览器的机器上完成账号登录并导出 `doubao-accounts-*.json`，再导入目标机；签到本身用无头 Chromium，不需要桌面。
-- 验收基线：`npm test` 为 94/94、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
+- 验收基线：`npm test` 为 96/96、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
 
 ## 1. 组件与目录
 
@@ -503,7 +505,7 @@ tar -czf "magpie-doubao-egg-state-$(date +%Y%m%d-%H%M%S).tar.gz" \
 ```bash
 cd "/opt/magpie-doubao-egg"
 node -v                 # >= v22
-npm test                # 期望 94/94
+npm test                # 期望 96/96
 npm run check           # 期望退出码 0
 node launcher.mjs doctor
 node -e "import('./native/checkin-browser.mjs').then(m=>{const p=m.findChromium();console.log(JSON.stringify({chromium:p}));process.exit(p?0:2)})"

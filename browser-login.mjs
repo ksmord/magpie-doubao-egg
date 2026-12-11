@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {spawn} from 'node:child_process';
 import {access,mkdir,mkdtemp,chmod,rm,readFile,writeFile} from 'node:fs/promises';
 import {constants,existsSync,readFileSync} from 'node:fs';

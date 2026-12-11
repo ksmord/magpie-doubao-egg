@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Windows / macOS / Linux
 
 所有系统使用 Node.js 22 或更高版本、同一份源码，无第三方 npm 依赖。需要添加账号时安装 Chrome / Edge；Linux 可用 Chromium，需可用图形桌面。无桌面的 Linux 服务使用账号 JSON。

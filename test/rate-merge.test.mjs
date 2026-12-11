@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // P6/P9 回归：config() 与 provider.models() 都必须让真实倍率压过往期落盘的 rate=0。
 // 注意一：config() 会尝试起内嵌面板（起不来只记日志）。每个用例结束都 unload()，
 // 否则 node --test 会因未关的监听与定时器挂住不退出。

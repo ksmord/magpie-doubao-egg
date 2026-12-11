@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 原生上游适配
 
 网关通过固定的 `https://www.doubao.com` 访问豆包工作，重定向视为失败。地址不接受账号备份、节点配置或模型输入覆盖。协议实现参考现有独立适配源码及豆包官网公开前端资源；无需旧核心、插件宿主或其二进制。源码来源和许可见 [第三方声明](../THIRD_PARTY_NOTICES.md)。

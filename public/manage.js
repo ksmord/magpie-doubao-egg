@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // Account backups and connection profiles. No third-party scripts or network targets.
 export function mountManagement({api,act,show,load,getSnapshot,renderAccounts}){
  const $=id=>document.getElementById(id),el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};

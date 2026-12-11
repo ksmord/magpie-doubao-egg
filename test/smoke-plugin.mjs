@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // 端到端冒烟：真起内嵌网关 → 走插件 loader 的 fetch → 验 /v1/models 与 401 行为
 import { DoubaoEggPlugin } from "../src/plugin.mjs";
 import { mkdtemp, rm } from "node:fs/promises";

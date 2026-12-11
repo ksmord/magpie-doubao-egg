@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {randomBytes,createHash} from 'node:crypto';
 import {PROVIDER,clip,same} from './core.mjs';
 const fail=(status,message)=>Object.assign(new Error(message),{status});

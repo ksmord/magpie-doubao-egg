@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -50,4 +52,38 @@ test('registry-entry.json 版本号与 package.json 一致',async()=>{
  const pkg=await readJson('package.json');
  const entry=await readJson('registry-entry.json');
  assert.equal(entry.version,pkg.version);
+});
+
+// AGPL-3.0-only：三处声明一致，正文与 LICENSES 副本逐字节相同。
+test('许可证声明一致：package.json / LICENSE / LICENSES',async()=>{
+ const pkg=await readJson('package.json');
+ assert.equal(pkg.license,'AGPL-3.0-only','package.json.license 须为 AGPL-3.0-only');
+ assert(pkg.files.includes('LICENSES/'),'LICENSES/ 未列入 npm files');
+ const text=await readFile(`${root}/LICENSE`,'utf8');
+ assert(text.startsWith('                    GNU AFFERO GENERAL PUBLIC LICENSE'),'LICENSE 须为 AGPL-3.0 原文');
+ assert(text.includes('13. Remote Network Interaction'),'LICENSE 缺 §13');
+ assert(!/\bMIT License\b/.test(text),'LICENSE 仍含 MIT 正文');
+ const reuse=await readFile(`${root}/LICENSES/AGPL-3.0-only.txt`,'utf8');
+ assert.equal(reuse,text,'LICENSES 副本与根 LICENSE 须逐字节相同');
+ const reg=await readJson('registry-entry.json');
+ assert.equal(reg.license,'AGPL-3.0-only','registry-entry.json.license 须为 AGPL-3.0-only');
+});
+
+// 每个可注释源文件带 SPDX 头；不可注释文件带同名 .license 伴生。
+test('源文件均带 AGPL-3.0-only 的 SPDX 标识',async()=>{
+ const {execSync}=await import('node:child_process');
+ const code=execSync('git ls-files "*.mjs" "*.js" "*.css" "*.html" "*.sh" "*.cmd" "*.command" "*.yml" "*.md"',{cwd:root,encoding:'utf8'}).split('\n').filter(Boolean);
+ const missing=[];
+ for(const f of code){
+  if(/^(LICENSE|README\.md)$/.test(f)===false&&f.startsWith('LICENSES/'))continue;
+  const t=await readFile(`${root}/${f}`,'utf8');
+  if(!t.includes('SPDX-License-Identifier: AGPL-3.0-only'))missing.push(f);
+ }
+ assert.deepEqual(missing,[],'缺 SPDX 头的文件：'+missing.join(', '));
+ const sidecar=['package.json','registry-entry.json'];
+ for(const f of sidecar){
+  assert(existsSync(`${root}/${f}.license`),f+'.license 缺失');
+  const t=await readFile(`${root}/${f}.license`,'utf8');
+  assert(t.includes('SPDX-License-Identifier: AGPL-3.0-only'),f+'.license 内容不全');
+ }
 });

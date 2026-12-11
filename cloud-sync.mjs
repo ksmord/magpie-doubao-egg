@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {readFile} from 'node:fs/promises';
 import {assertPrivate} from './private-files.mjs';
 const fail=(status,message)=>Object.assign(new Error(message),{status});

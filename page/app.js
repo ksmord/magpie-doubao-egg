@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // page/app.js —— magpie 沙箱入口卡逻辑（零网络请求）。
 // 硬约束：iframe sandbox="allow-scripts"、CSP connect-src 'none'，无 fetch/WS/SSE、无内联脚本。
 // 从 magpie.options.get() 读 panelPort，拼出本机面板地址，供用户复制/手动打开。

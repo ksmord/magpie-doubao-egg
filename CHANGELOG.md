@@ -1,4 +1,23 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
+
+## 0.0.2（2026-12-12 以 AGPL-3.0-only 发布）
+
+### 许可
+- 全仓许可由 `MIT` 改为 `AGPL-3.0-only`（SPDX：`AGPL-3.0-only`，不接受 FSF 后续版本）。
+- `LICENSE` 换为 AGPL-3.0 原文（661 行，sha256 `0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0`），并落一份 `LICENSES/AGPL-3.0-only.txt` 同版副本（REUSE 3.3 布局）。
+- 90 个可注释文件注入 `SPDX-FileCopyrightText` / `SPDX-License-Identifier: AGPL-3.0-only` 头；不可注释文件（`package.json`、`registry-entry.json`、`docs/examples/nodes.json`、两张 PNG）各带同名 `.license` 伴生。
+- `package.json` 与 `registry-entry.json` 的 `license` 同步为 `AGPL-3.0-only`；`files` 追加 `LICENSES/`。
+
+### 新增
+- AGPL-3.0 §13 落地：面板新增 `GET /source`，回 `text/html`，列出 `DW_SOURCE_URL`（未设时回落 `package.json.repository`）给出的 Corresponding Source 地址，并带 `X-Corresponding-Source` 响应头。
+- README 增「免客户端部署」一节：5 步走完插件安装 → `sk-de-` Key → 账号 JSON 导入 → 模型转发 → 可选的 chromium 签到。
+- `test/package-consistency.test.mjs` 增 2 条：许可三处声明一致（含 `LICENSES` 副本逐字节比对）、SPDX 头与 `.license` 伴生完整。
+
+### 变更
+- `registry-entry.json` 版本对齐 `0.0.2`，`summary` 双语补免客户端部署要点。
+- `agent.md` 与 README 的验收基线由 94 条更新为 96 条。
 
 ## 0.0.1（2026-12-11 工程一致性收口）
 

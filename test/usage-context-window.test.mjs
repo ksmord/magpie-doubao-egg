@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // P3 回归：上游 context_window_usage -> OpenAI usage 的完整链路。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

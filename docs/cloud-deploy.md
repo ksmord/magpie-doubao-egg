@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 云端部署（反向代理模式）
 
 本插件默认只监听 `127.0.0.1`，且面板准入要求请求头 `Host` 与 `X-Doubao-Egg-Token` 同时匹配。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {upstreamCode} from './protocol.mjs';
 import {vendorError} from './doubao-client.mjs';
 

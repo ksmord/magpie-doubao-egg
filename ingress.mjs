@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {same} from './core.mjs';
 export function ingress({port,publicOrigin,proxyToken}={}){
   const local='http://127.0.0.1:'+port;

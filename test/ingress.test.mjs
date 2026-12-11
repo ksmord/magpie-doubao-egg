@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {test} from 'node:test';import assert from 'node:assert/strict';import {ingress} from '../ingress.mjs';
 const token='fixture-proxy-'+'x'.repeat(48),origin='https://panel.example.test:13443';
 const req=(host,secret,ip='127.0.0.1')=>({headers:{host,'x-doubao-egg-token':secret},socket:{remoteAddress:ip}});

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // native/checkin-browser.mjs —— 无头 Chromium 真签到（手机版）
 // 原理【实测】：活动页 async/pc_agent-explore_page.js 中 DailyCheckIn({scene: campaignGroupCode})
 //   campaignGroupCode = "pc_incentive_task_mvp_v3"，成功判据 data.checked_in === true。

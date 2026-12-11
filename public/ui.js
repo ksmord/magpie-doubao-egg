@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {mountManagement} from './manage.js';
 import {filterAccounts,summary,scheduleLabel,isReady,sortAccounts,modelTitle} from './view.mjs';
 const $=id=>document.getElementById(id);

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {normalizeProviderError} from './protocol.mjs';
 export function routable(account,now=Date.now()){
  return account?.enabled===true&&(account.state==='ready'||account.state==='rate_limited'&&Number.isFinite(account.retryAt)&&account.retryAt<=now);

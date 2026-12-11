@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // scripts/migrate-keys.mjs —— 旧 sk-dw- Key 前缀迁移到 sk-de-
 //
 // 用法：

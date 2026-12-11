@@ -1,6 +1,6 @@
 {
   "name": "magpie-doubao-egg",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "豆包工作（Doubao Work）Magpie 供应商插件：内嵌原生网关，多账号、每日签到、OpenAI 兼容接口，进程内启动零外部依赖。",
   "type": "module",
   "main": "./index.mjs",
@@ -44,7 +44,8 @@
     "SECURITY.md",
     "THIRD_PARTY_NOTICES.md",
     "docs/",
-    "LICENSE"
+    "LICENSE",
+    "LICENSES/"
   ],
   "keywords": [
     "magpie",
@@ -55,7 +56,7 @@
     "doubaowork",
     "doubao-work"
   ],
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ksmord/magpie-doubao-egg.git"

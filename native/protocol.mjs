@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // Provider failures become bounded, credential-free domain errors.
 export function normalizeProviderError(raw={}, {httpStatus=502}={}){
  const value=upstreamCode(raw);

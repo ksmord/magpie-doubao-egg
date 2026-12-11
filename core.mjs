@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {randomUUID, timingSafeEqual} from 'node:crypto';
 import {securePrivate} from './private-files.mjs';
 import {open, rename, readFile, unlink} from 'node:fs/promises';

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // P4 回归：孤儿 chromium 清扫。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

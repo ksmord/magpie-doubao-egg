@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 豆包每日签到自动化 —— 交接档（搁置，待后续开发）
 
 - 日期：2026-12-10

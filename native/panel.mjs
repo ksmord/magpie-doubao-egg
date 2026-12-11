@@ -1,4 +1,6 @@
-import {createReadStream} from 'node:fs';
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+import {createReadStream,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {ingress} from '../ingress.mjs';
@@ -11,6 +13,29 @@ const files={'/':['index.html','text/html; charset=utf-8'],'/style.css':['style.
  '/ui.js':['ui.js','text/javascript; charset=utf-8'],'/manage.js':['manage.js','text/javascript; charset=utf-8'],
  '/view.mjs':['view.mjs','text/javascript; charset=utf-8'],'/doubao-work-avatar.png':['doubao-work-avatar.png','image/png']};
 const fail=(status,message)=>Object.assign(Error(message),{status});
+// AGPL-3.0 §13：本进程一旦对外提供网络交互，须显著提示获取 Corresponding Source 的途径。
+const sourceUrl=()=>{
+ const env=String(process.env.DW_SOURCE_URL||'').trim();
+ if(env)return env;
+ try{
+  const pkg=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8'));
+  return String(pkg.repository?.url||pkg.homepage||'').replace(/^git\+/,'').replace(/\.git$/,'');
+ }catch{return "";}
+};
+const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+const sourcePage=()=>{
+ const url=sourceUrl();
+ let version="";
+ try{version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;}catch{}
+ const link=url?'<a href="'+esc(url)+'" rel="noopener noreferrer">'+esc(url)+'</a>':'未配置 DW_SOURCE_URL。';
+ return '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>Corresponding Source</title>'
+  +'<body style="font:16px/1.7 system-ui,sans-serif;max-width:44rem;margin:3rem auto;padding:0 1.2rem">'
+  +'<h1>Corresponding Source</h1>'
+  +'<p>本程序以 <strong>AGPL-3.0-only</strong> 发布，运行版本 <code>'+esc(version)+'</code>。</p>'
+  +'<p>依据 AGPL-3.0 §13，与本站点远程交互的任意使用者均可免费取得本运行版本的 Corresponding Source：</p>'
+  +'<p>'+link+'</p>'
+  +'<p>完整条款见仓库内 <code>LICENSE</code>；本页面不收集任何信息。</p></body></html>';
+};
 export async function createNativePanel({dir,tmpRoot,services,originForPort,modelOrigin,publicOrigin,proxyToken,shutdown,
  browserLoginOptions={},cloudConfigPath,cloudFetch}){
  const gateway=()=>ingress({port:originForPort(),publicOrigin,proxyToken});
@@ -45,6 +70,10 @@ export async function createNativePanel({dir,tmpRoot,services,originForPort,mode
    if(req.method==='GET'&&Object.hasOwn(files,path)){
     const [file,type]=files[path];res.writeHead(200,{'Content-Type':type});
     createReadStream(new URL(file,assets)).on('error',()=>res.destroy()).pipe(res);return;
+   }
+   if(req.method==='GET'&&path==='/source'){
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','X-Corresponding-Source':sourceUrl()||''});
+    res.end(sourcePage());return;
    }
    if(req.headers['x-doubao-panel']!=='1'||req.headers.origin&&req.headers.origin!==g.origin)throw fail(403,'面板请求验证失败。');
    if(req.method==='GET'){

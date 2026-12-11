@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // P10 回归：ESM 双模块实例只共用一份网关单例。
 // 判据：从两个不同的 URL 各 import 一次，第二次必须看到同一个 GW_STATE 对象。
 //

@@ -1,4 +1,6 @@
 #!/system/bin/sh
+# SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+# SPDX-License-Identifier: AGPL-3.0-only
 # 宿主侧浏览器桥：轮询 /repo/.browser_request，执行 am start，写回 /repo/.browser_result。
 # 由 root 常驻运行；proot 内的面板只负责写请求文件。
 BRIDGE_DIR="${DW_BROWSER_BRIDGE:-/storage/emulated/0/M/magpie-doubao-egg}"

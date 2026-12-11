@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 安全与反馈
 
 本机模式以对本机的访问权限作为管理边界；云端模式额外依赖 HTTPS 反代层的管理员认证与专用代理凭据。项目不内置多租户权限体系。绑定地址和来源检查不等于完整的远程访问控制。请按 docs/cloud/README.md 配置，保护所有管理路径。

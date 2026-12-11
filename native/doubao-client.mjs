@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {createHash,randomUUID} from 'node:crypto';
 import {normalizeProviderError,upstreamCode} from './protocol.mjs';
 import {decodeEvents} from './doubao-stream.mjs';

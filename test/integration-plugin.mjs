@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // 集成测试：真起内嵌网关、验二次启动、api.url 真实端点、dataDir 拒 /sdcard、真发聊天路由
 import { DoubaoEggPlugin } from "../src/plugin.mjs";
 import { mkdtemp, rm } from "node:fs/promises";

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {randomBytes,createCipheriv,createDecipheriv} from 'node:crypto';
 import {readFile,lstat} from 'node:fs/promises';
 import {join,resolve} from 'node:path';

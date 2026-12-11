@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {openStore} from './store.mjs';

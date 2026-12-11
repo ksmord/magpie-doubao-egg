@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 云端部署（原生版）
 
 原生 Node 服务仍使用两个回环端口。请由外部反代提供 TLS，管理路径额外保护；模型 Key 只用于模型 API。

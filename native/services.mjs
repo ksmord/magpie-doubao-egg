@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {dayTime,validTime,same} from '../core.mjs';
 import {keyName,customKey,publicKey,readableKey} from '../keys.mjs';

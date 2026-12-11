@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // magpie-doubao-egg 入口 —— 宿主只直接加载本文件。
 //
 // 铁律【实测 magpie-workbuddy-tasks/index.mjs:4 注释 + 宿主加载行为】：

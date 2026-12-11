@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // Optional, offline, read-only migration. No legacy program is started.
 import {createDecipheriv,createHash} from 'node:crypto';
 import {readFile,lstat,mkdtemp,copyFile,rm} from 'node:fs/promises';

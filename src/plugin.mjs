@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // src/plugin.mjs — magpie-doubao-egg 供应商钩子主体（index.mjs 再导出）。
 //
 // 契约来源【实测】——对照在盘可运行范本逐行核对：

@@ -1,3 +1,5 @@
+<!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # 豆包工作原生独立后端设计
 
 状态：设计已确认；实现和验收分别记录。日期：2026-11-13。

@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // P4：孤儿 chromium 自动清扫。
 // 背景【实测 2026-12-11】：宿主被 SIGKILL 时进程来不及走 hookExit，
 // detached chromium 主进程被 reparent 到 pid 1，dw-chat-* profile 目录也留下。

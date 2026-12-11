@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // CI-only protocol smoke: blank page, temporary profile, no credentials or provider traffic.
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir,homedir} from 'node:os';

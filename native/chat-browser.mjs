@@ -1,3 +1,5 @@
+// SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors
+// SPDX-License-Identifier: AGPL-3.0-only
 // native/chat-browser.mjs —— 浏览器代打 chat/completion（a_bogus 由页面自身签名）
 //
 // 背景【实测 2026-12-11】：裸 fetch 调 https://www.doubao.com/chat/completion 一律
