@@ -482,7 +482,18 @@ export const DoubaoEggPlugin = async (input = {}, options = {}) => {
         const rawUid = auth && (auth.uid ?? auth.accountId ?? auth.id ?? auth.account?.id ?? auth.account?.uid);
         const uid = typeof rawUid === "object" && rawUid ? (rawUid.id ?? rawUid.uid) : rawUid;
         const rows = svc.snapshot()?.accounts ?? [];
-        const match = (key) => rows.find((a) => String(a.id) === String(key) || String(a.name) === String(key));
+        // 宿主的 accountId 是上游数字 ID，例如 3533144921483184；
+        // 工作台的 identity 是同一串再带一个 :mode 后缀，例如 3533144921483184:0。
+        // 两边靠「冒号前那段数字」对齐，否则永远匹配不上，只能退回 live[0]。
+        const bare = (v) => String(v ?? "").split(":")[0].trim();
+        const match = (key) => {
+          const wanted = bare(key);
+          if (!wanted) return undefined;
+          return rows.find((a) => String(a.id) === String(key))
+            || rows.find((a) => bare(a.identity) === wanted)
+            || rows.find((a) => String(a.name) === String(key))
+            || rows.find((a) => String(a.alias) === String(key));
+        };
         const live = rows.filter((a) => a.state === "ready" && Array.isArray(a.quota) && a.quota.length);
         const pickOne = (uid && match(uid)) || live[0] || rows.find((a) => a.state === "ready");
         if (!pickOne) return { error: "无可用账号" };

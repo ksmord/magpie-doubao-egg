@@ -107,7 +107,12 @@ export async function createNativeServices({store,client,now=Date.now,bootstrapK
  const ready=a=>routable(a,now())&&!a.verificationRestored&&!quarantined.has(a.id);
  const exposed=(a,scheduler)=>{
   const attempt=scheduler.attempted[a.id],today=attempt?.day===date().day;
-  return {id:a.id,name:a.alias||a.name,sourceName:a.name,alias:a.alias,enabled:a.enabled,auto:a.auto,
+  return {id:a.id,name:a.alias||a.name,sourceName:a.name,alias:a.alias,
+   // identity 是上游 /passport/account/info/v2/ 给的账号 ID，也正是宿主 plugin-auth.json
+   // 里每条 doubaoegg 记录存的 accountId。之前这里只输出 imported:!a.identity，
+   // 结果宿主拿 accountId 来对账时对不上任何账号，只能静默退回第一条。
+   identity:a.identity||'',
+   enabled:a.enabled,auto:a.auto,
    available:!quarantined.has(a.id)&&(a.state==='ready'||a.state==='rate_limited'),imported:!a.identity,routable:ready(a),state:a.state,
    retestPending:a.verificationRestored===true,upstreamCode:a.upstreamCode||0,failureAt:a.failureAt||0,
    lastRequestId:a.lastRequestId||'',checked:today&&['claimed','done'].includes(attempt.status),
