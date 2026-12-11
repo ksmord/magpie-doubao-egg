@@ -535,7 +535,7 @@ curl -s http://127.0.0.1:43862/api/snapshot -H 'X-Doubao-Panel: 1' | head -c 500
 | 死引用 | `docs/screenshots` / `validation-v02` 引用为 0 | 【实测】grep |
 | 重复文件 / 空文件 | 按 sha256 分组重复数 0、空文件 0 | 【实测】 |
 | 明文密钥模式 | `sk-*`、私钥、AKIA 等命中 0 | 【实测】grep |
-| npm 打包 | `package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 共 93 文件 | 【实测】 |
+| npm 打包 | `package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 共 94 文件 | 【实测】 |
 | npm 脚本 | 补 `start` / `stop` / `status` / `doctor` / `secure-cloud`，与 `docs/platforms.md` 一致 | 【实测】 |
 | 图标 | 由 `assets/icon.svg` 用无头 Chromium 渲染出 `assets/icon.png`（128×128 RGB）；`registry-entry.json` 指向真实存在的 PNG | 【实测】 |
 | 浏览器探测 | `findChromium()` 复用 `platform.mjs` 的 `browserCandidates()`，覆盖 Windows/macOS 默认 Chrome/Edge 路径，并支持 `DW_EDGE_BIN` | 【实测】 |

@@ -3,7 +3,7 @@
 ## 0.0.1（2026-12-11 工程一致性收口）
 
 ### 修复
-- **打包缺启动文件**：`package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 从 42 文件增至 93 文件，独立网关可按 tarball 部署。
+- **打包缺启动文件**：`package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 从 42 文件增至 94 文件，独立网关可按 tarball 部署。
 - **npm 脚本缺失**：补 `start` / `stop` / `status` / `doctor` / `secure-cloud`，与 `docs/platforms.md` 的 `npm start` / `npm stop` / `npm run doctor` 对齐。
 - **注册表图标 404**：`assets/icon.png` 由 `assets/icon.svg` 经无头 Chromium 渲染（128×128 RGB），`registry-entry.json` 指向该 PNG。
 - **签到浏览器探测只认 Unix**：`findChromium()` 复用 `platform.mjs` 的 `browserCandidates()`，覆盖 Windows/macOS 的 Chrome/Edge 标准安装路径，并支持 `DW_EDGE_BIN`。
