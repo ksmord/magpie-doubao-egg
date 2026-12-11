@@ -26,6 +26,24 @@ export function isAndroidHost(platform=process.platform,env=process.env){
  if(platform!=='linux')return false;
  try{return existsSync('/proc/1/cmdline')&&readFileSync('/proc/1/cmdline','utf8').includes('/system/bin/init');}catch{return false;}
 }
+// Termux 本体内直接唤起：am start 需要 com.android.shell 身份，Termux 是普通应用会被
+// SecurityException 拒绝；但 am broadcast 到 TermuxOpenReceiver 不受限（实测 result=0），
+// 由 Termux App 自己完成 startActivity。这是本机唯一可直接工作的路径。
+const TERMUX_OPEN=['/data/data/com.termux/files/usr/bin/termux-open'];
+export async function openViaTermux(url,{spawnProcess=spawn,timeoutMs=6000}={}){
+ if(!isAndroidHost())return false;
+ const bin=TERMUX_OPEN.find(candidate=>{try{return existsSync(candidate);}catch{return false;}});
+ if(!bin)return false;
+ try{
+  const child=spawnProcess(bin,[url],{stdio:['ignore','ignore','ignore'],shell:false,detached:false});
+  const code=await Promise.race([
+   once(child,'exit').then(([status])=>status),
+   pause(timeoutMs).then(()=>null),
+  ]);
+  return code===0;
+ }catch{return false;}
+}
+
 // 写请求文件，由宿主侧 root 轮询脚本执行 am start，再写回结果。
 export async function openSystemBrowser(url,{bridgeDir=BRIDGE_DIR,timeoutMs=6000,pollMs=150,now=Date.now}={}){
  if(!isAndroidHost())return false;
@@ -186,7 +204,8 @@ export class BrowserLogin {
       this.state.browserName=browser.name;
       // Android：系统默认浏览器没有 CDP 端口，改由 Intent 唤起，登录完成后粘贴 Cookie 回接。
       if(browser.id==='system'){
-        const opened=await openSystemBrowser(LOGIN_URL);
+        // 先试宿主桥接（proot 部署场景），失败再走 Termux 本体 termux-open。
+        const opened=(await openSystemBrowser(LOGIN_URL))||(await openViaTermux(LOGIN_URL));
         if(session.cancelled)return;
         this.update(session,opened?'awaiting_cookie':'error',
           opened?'已在系统默认浏览器打开豆包。登录完成后回到本页粘贴 Cookie（或整个请求头）即可接入。'
