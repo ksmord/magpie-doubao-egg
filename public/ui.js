@@ -295,8 +295,15 @@ function renderModels(){
       },false,$('models-error'));
       if(ok)renderModels();
     });
-    const rate=e('b','model-rate '+((row.rate!==null&&row.rate!==undefined&&row.rate<=0.1)?'cheap':''),rateLabel(row));
-    const title=e('div','model-title');title.append(box,e('strong','',modelTitle(row.id)));
+    // 倍率三档：<0.1 走 --good（绿），>=1 走 --warm（琥珀），中间中性。
+    // 旧写法只区分 <=0.1 一档，其余全中性，导致 1.48x 与 0.47x 长得一模一样。
+    const rateClass = row.rate===null||row.rate===undefined ? '' : (row.rate<0.1 ? 'cheap' : (row.rate>=1 ? 'pricey' : 'mid'));
+    const rate=e('b','model-rate'+(rateClass?' '+rateClass:''),rateLabel(row));
+    if(row.rate!==null&&row.rate!==undefined)rate.title=rateLabel(row)+' · 相对订阅的扣费系数';
+    const title=e('div','model-title');
+    const strong=e('strong','',modelTitle(row.id));
+    if(modelTitle(row.id)!==row.id)strong.title=row.id;
+    title.append(box,strong);
     head.append(title,rate);
     body.append(e('code','',row.id));
     if(row.rateText&&row.rateText!==rateLabel(row))body.append(e('small','subtle',row.rateText));

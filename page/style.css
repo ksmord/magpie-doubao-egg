@@ -6,7 +6,10 @@
   --de-line: #e5e7eb;
   --de-accent: #4f8cff;
   --de-accent-fg: #ffffff;
-  --de-radius: 14px;
+  --de-radius: 16px;
+  --de-r-row: 10px;
+  --de-r-ctl: 999px;
+  --de-hair: #eef1f5;
 }
 [data-theme="dark"] {
   --de-bg: #16181d;
@@ -15,6 +18,7 @@
   --de-sub: #9aa0aa;
   --de-line: #2c313a;
   --de-accent: #6f9dff;
+  --de-hair: #26313f;
   --de-accent-fg: #0f1115;
 }
 
@@ -32,20 +36,20 @@ html, body {
 
 .de-card {
   background: var(--de-card);
-  border: 1px solid var(--de-line);
+  border: 1px solid var(--de-hair);
   border-radius: var(--de-radius);
   margin: 10px;
   overflow: hidden;
+  box-shadow: 0 1px 2px #0d1a2b08, 0 10px 30px -22px #0d1a2b55;
 }
 
 .de-hero {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 16px 16px 12px;
-  border-bottom: 1px solid var(--de-line);
+  gap: 11px;
+  padding: 15px 15px 0;
 }
-.de-logo { border-radius: 10px; flex: 0 0 auto; }
+.de-logo { border-radius: var(--de-r-row); flex: 0 0 auto; }
 .de-brand { min-width: 0; }
 .de-title { margin: 0; font-size: 16px; font-weight: 600; }
 .de-sub { margin: 2px 0 0; font-size: 12px; color: var(--de-sub); }
@@ -56,12 +60,13 @@ html, body {
 .de-url-box {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  background: var(--de-bg);
-  border: 1px solid var(--de-line);
-  border-radius: 10px;
-  padding: 10px 12px;
-  margin-bottom: 12px;
+  gap: 3px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 10px 0;
+  margin-bottom: 10px;
+  border-top: 1px solid var(--de-hair);
 }
 .de-url-label { font-size: 11px; color: var(--de-sub); letter-spacing: .02em; }
 .de-url {
@@ -73,11 +78,11 @@ html, body {
 
 .de-actions { display: flex; gap: 8px; }
 .de-btn {
-  flex: 1;
+  flex: 0 0 auto;
   border: 1px solid var(--de-line);
   background: var(--de-card);
   color: var(--de-fg);
-  border-radius: 10px;
+  border-radius: var(--de-r-row);
   padding: 9px 12px;
   font-size: 13px;
   cursor: pointer;
@@ -85,6 +90,7 @@ html, body {
 }
 .de-btn:hover { border-color: var(--de-accent); }
 .de-btn-primary {
+  flex: 1 1 auto;
   background: var(--de-accent);
   border-color: var(--de-accent);
   color: var(--de-accent-fg);
@@ -95,8 +101,8 @@ html, body {
 .de-hint { margin: 10px 0 0; font-size: 11px; color: var(--de-sub); }
 
 .de-foot {
-  padding: 10px 16px;
-  border-top: 1px solid var(--de-line);
+  padding: 0 15px 13px;
+  border-top: 0;
   font-size: 11px;
   color: var(--de-sub);
 }
