@@ -2,6 +2,20 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
 
+## 0.0.4（2026-12-12 一次性清口径）
+
+### 修复
+- **`docs/superpowers` 残留外部组件名**：计划档与设计档 4 处 `Agent2API` 改为「外部适配核心 / 外部适配器」。
+- **`agent.md` 陈旧计数**：打包文件 94 → 98，测试 94/94 → 98/98。
+- **`docs/HANDOFF-doubao-checkin-20261210.md` 顶部误导状态**：标题由「搁置，待后续开发」改为「历史快照」；状态行写明卡点已被 `native/checkin-browser.mjs` 越过，签到走无头 Chromium 真实点击，当前行为以 README 与 `agent.md` 为准。
+- **`docs/platforms.md` 账号入口不清**：补「账号在面板 `http://127.0.0.1:43862` 添加，供应商页没有账号入口」。
+
+### 新增
+- `test/source-route.test.mjs`（2 条）：`/source` 可匿名读取、须返回 AGPL-3.0 与仓库地址；`DW_SOURCE_URL` 优先级最高。AGPL-3.0 §13 从此有回归锁。
+
+### 验收
+`npm test` 98/98、`npm run check` 退出 0、`npm pack --dry-run` 99 文件。
+
 ## 0.0.3（2026-12-12 文档口径校正）
 
 ### 修复

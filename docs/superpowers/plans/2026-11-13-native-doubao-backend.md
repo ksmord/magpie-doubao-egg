@@ -14,7 +14,7 @@
 
 ## Global Constraints
 
-- 不启动 Agent2API 核心、旧 App、server 或插件进程。
+- 不启动外部适配核心、旧 App、server 或插件进程。
 - Windows / macOS / Linux，Node.js 22+，不增加 npm 第三方运行依赖。
 - 保留两个默认回环端口及已有 UI、账号 JSON、节点 JSON、自建 API Key。
 - Cookie 与可复制的 Key 使用 AES-256-GCM，主密钥独立保存；Unix 私有权限与 Windows ACL。
@@ -133,7 +133,7 @@ assert.equal(await portIsOpen(app.modelPort),false);
 ```
 
 - [ ] 删除核心查找、插件安装、核心日志和外部核心子进程运行路径；保留锁、端口冲突检查、私有权限和认证停止。
-- [ ] CI 改为三系统纯 Node 原生服务测试与独立空白页浏览器管道检查，不下载 Agent2API 或插件。选择当前可用的 runner，修复实际失败后再记录通过。
+- [ ] CI 改为三系统纯 Node 原生服务测试与独立空白页浏览器管道检查，不下载外部适配器或插件。选择当前可用的 runner，修复实际失败后再记录通过。
 - [ ] 只读迁移旧资料到新独立状态目录，原文件保留，核对身份与开关；真实账号信息只保存在私有路径。
 - [ ] 本地与三系统测试后，等待持有人完成官网验证及授权一次真实文本流式请求，再分别记录结果。实际云端替换需要备份、部署确认和单次复测，不在 CI 中进行。
 - [ ] 执行 `npm run check`、`npm test`、链接 / 图片路径检查及凭据扫描；更新独立运行说明与 Linux DO 致谢，推送经验证版本，报告 commit 和 CI 证据。

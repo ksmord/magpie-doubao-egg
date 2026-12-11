@@ -1,9 +1,9 @@
 <!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# 豆包每日签到自动化 —— 交接档（搁置，待后续开发）
+# 豆包每日签到自动化 —— 交接档（历史快照）
 
 - 日期：2026-12-10
-- 状态：**搁置（PAUSED）**，等待他人找到签到办法或补齐 AGW 签名后继续
+- 状态：**历史快照（2026-12-10）**。本文描述的卡点已被 `native/checkin-browser.mjs` 越过：签到现在走无头 Chromium 真实点击活动页 `[data-reward-code="daily_signin"]`，由页面自身 API 层携带 `a_bogus` 等签名，不再直连接口。当前行为以 README 与 `agent.md` 为准。
 - 目标：豆包 `https://www.doubao.com/pc/agent-explore` 每日签到领额度
 - 当前卡点：页面被判定"非电脑版"，不渲染签到控件；接口层缺 AGW 必需参数
 

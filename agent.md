@@ -14,7 +14,7 @@
 - 要做**自动签到**：额外需要 **可执行的无头 Chromium**，以及已登录豆包账号的 Cookie（会话中必须含 `sessionid`）。
 - 自动签到不是系统 cron：调度器运行在网关进程内，每 25 秒 tick 一次，按 `Asia/Shanghai` 时区的 `scheduler.time`（默认 `09:30`）执行；**网关进程必须常驻**。
 - 无图形界面的服务器：在有浏览器的机器上完成账号登录并导出 `doubao-accounts-*.json`，再导入目标机；签到本身用无头 Chromium，不需要桌面。
-- 验收基线：`npm test` 为 96/96、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
+- 验收基线：`npm test` 为 98/98、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
 
 ## 1. 组件与目录
 
@@ -507,7 +507,7 @@ tar -czf "magpie-doubao-egg-state-$(date +%Y%m%d-%H%M%S).tar.gz" \
 ```bash
 cd "/opt/magpie-doubao-egg"
 node -v                 # >= v22
-npm test                # 期望 96/96
+npm test                # 期望 98/98
 npm run check           # 期望退出码 0
 node launcher.mjs doctor
 node -e "import('./native/checkin-browser.mjs').then(m=>{const p=m.findChromium();console.log(JSON.stringify({chromium:p}));process.exit(p?0:2)})"
@@ -539,14 +539,14 @@ curl -s http://127.0.0.1:43862/api/snapshot -H 'X-Doubao-Panel: 1' | head -c 500
 | 死引用 | `docs/screenshots` / `validation-v02` 引用为 0 | 【实测】grep |
 | 重复文件 / 空文件 | 按 sha256 分组重复数 0、空文件 0 | 【实测】 |
 | 明文密钥模式 | `sk-*`、私钥、AKIA 等命中 0 | 【实测】grep |
-| npm 打包 | `package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 共 94 文件 | 【实测】 |
+| npm 打包 | `package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 共 98 文件 | 【实测】 |
 | npm 脚本 | 补 `start` / `stop` / `status` / `doctor` / `secure-cloud`，与 `docs/platforms.md` 一致 | 【实测】 |
 | 图标 | 由 `assets/icon.svg` 用无头 Chromium 渲染出 `assets/icon.png`（128×128 RGB）；`registry-entry.json` 指向真实存在的 PNG | 【实测】 |
 | 浏览器探测 | `findChromium()` 复用 `platform.mjs` 的 `browserCandidates()`，覆盖 Windows/macOS 默认 Chrome/Edge 路径，并支持 `DW_EDGE_BIN` | 【实测】 |
 | 文档令牌头 | `docs/cloud/README.md` 改为代码实际校验的 `X-Doubao-Egg-Token` | 【实测】 |
 | 脚本权限 | `start.sh` / `stop.sh` / `start.command` / `stop.command` / `scripts/browser_bridge.sh` 提交模式改为 `100755` | 【实测】`git ls-files -s` |
 | 一致性测试 | 新增 `test/package-consistency.test.mjs`（6 条），锁住 files/scripts/图标/版本号/文档头/浏览器优先级 | 【实测】 |
-| 测试 | `npm test` 94/94；`npm run check` 退出 0 | 【实测】 |
+| 测试 | `npm test` 98/98；`npm run check` 退出 0 | 【实测】 |
 
 ## 12. 已知差异与排障
 

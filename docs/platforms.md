@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Windows / macOS / Linux
 
-所有系统使用 Node.js 22 或更高版本、同一份源码，无第三方 npm 依赖。需要添加账号时安装 Chrome / Edge；Linux 可用 Chromium，需可用图形桌面。无桌面的 Linux 服务使用账号 JSON。
+所有系统使用 Node.js 22 或更高版本、同一份源码，无第三方 npm 依赖。账号在插件面板 `http://127.0.0.1:43862`「账号」页添加，供应商页本身没有账号入口。选择浏览器登录时才需要 Chrome / Edge；Linux 可用 Chromium，需可用图形桌面。无桌面的服务器用账号 JSON 导入。
 
 | 系统 | 启动 | 停止 |
 | --- | --- | --- |
