@@ -7,7 +7,8 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { existsSync, accessSync, constants } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
+import { browserCandidates } from '../platform.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 SamanthaDoubao/2.33.3';
 const EXPLORE = 'https://www.doubao.com/pc/agent-explore';
@@ -17,13 +18,17 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 export function findChromium(env = process.env) {
   const cands = [
     env.DW_CHROME_BIN,
+    env.DW_EDGE_BIN,
     env.PREFIX && join(env.PREFIX, 'bin/chromium-browser'),
     '/data/data/com.termux/files/usr/bin/chromium-browser',
     '/data/data/com.termux/files/usr/bin/chromium',
+    ...browserCandidates(process.platform, homedir(), env).map(b => b.path),
     '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
   ].filter(Boolean);
-  for (const p of cands) {
-    try { if (existsSync(p)) { accessSync(p, constants.X_OK); return p; } } catch (_) {}
+  const unique = [...new Set(cands)];
+  const mode = process.platform === 'win32' ? constants.F_OK : constants.X_OK;
+  for (const p of unique) {
+    try { if (existsSync(p)) { accessSync(p, mode); return p; } } catch (_) {}
   }
   return null;
 }

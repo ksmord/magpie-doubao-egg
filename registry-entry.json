@@ -2,7 +2,9 @@
   "package": "magpie-doubao-egg",
   "name": "Doubao Work Egg",
   "icon": "https://raw.githubusercontent.com/245678000000/magpie-doubao-egg/main/assets/icon.png",
-  "providers": ["doubaoegg"],
+  "providers": [
+    "doubaoegg"
+  ],
   "community": false,
   "summary": {
     "en": "Doubao Work as a self-contained Magpie provider: embedded native gateway (in-process), multi-account, daily check-in, OpenAI-compatible /v1 with SSE passthrough. No sidecar, no external service.",

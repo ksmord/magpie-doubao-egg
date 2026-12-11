@@ -2,7 +2,7 @@
 
 > 项目：`magpie-doubao-egg`（Doubao Work Egg）
 > 版本：`0.0.1`
-> 源码基线：`master @ c0c43a948ac8d3a7163fc895000655673abeeb11`（2026-12-11 21:13:59 +0800）
+> 源码基线：`master @ c0c43a948ac8d3a7163fc895000655673abeeb11`（2026-12-11 21:13:59 +0800），其上另有本文档与第二轮工程一致性修补（见第 11 节）
 > 本文件面向部署代理与运维人员。命令按“可直接复制”编写；含空格的路径一律加引号。文档与代码冲突时，以代码为准，冲突清单见第 12 节。
 
 ## 0. 一页结论
@@ -12,7 +12,7 @@
 - 要做**自动签到**：额外需要 **可执行的无头 Chromium**，以及已登录豆包账号的 Cookie（会话中必须含 `sessionid`）。
 - 自动签到不是系统 cron：调度器运行在网关进程内，每 25 秒 tick 一次，按 `Asia/Shanghai` 时区的 `scheduler.time`（默认 `09:30`）执行；**网关进程必须常驻**。
 - 无图形界面的服务器：在有浏览器的机器上完成账号登录并导出 `doubao-accounts-*.json`，再导入目标机；签到本身用无头 Chromium，不需要桌面。
-- 验收基线：`npm test` 为 88/88、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
+- 验收基线：`npm test` 为 93/93、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
 
 ## 1. 组件与目录
 
@@ -61,14 +61,14 @@ node -e "console.log(process.platform, process.arch)"
 `native/checkin-browser.mjs` 按以下顺序探测可执行文件：
 
 1. `DW_CHROME_BIN`
-2. `$PREFIX/bin/chromium-browser`
-3. `/data/data/com.termux/files/usr/bin/chromium-browser`
-4. `/data/data/com.termux/files/usr/bin/chromium`
-5. `/usr/bin/chromium`
-6. `/usr/bin/chromium-browser`
-7. `/usr/bin/google-chrome`
+2. `DW_EDGE_BIN`
+3. `$PREFIX/bin/chromium-browser`
+4. `/data/data/com.termux/files/usr/bin/chromium-browser`
+5. `/data/data/com.termux/files/usr/bin/chromium`
+6. `platform.mjs` 的 `browserCandidates()`：Windows 的 Chrome/Edge 默认路径、macOS 的 `/Applications` 与 `~/Applications`、Linux 的 `google-chrome` / `chromium` / `microsoft-edge`
+7. `/usr/bin/chromium`、`/usr/bin/chromium-browser`、`/usr/bin/google-chrome`（兜底）
 
-> 探测列表没有 Windows/macOS 默认路径。Windows 与 macOS 必须显式设置 `DW_CHROME_BIN` 为浏览器可执行文件的绝对路径；该变量也可指向 Edge 的 `msedge.exe`。
+> 显式设置的 `DW_CHROME_BIN` / `DW_EDGE_BIN` 永远排在最前；Windows/macOS 即使不设置也能命中标准安装路径。
 
 #### Android / Termux
 
@@ -470,7 +470,7 @@ export DW_STATE_DIR=/var/lib/magpie-doubao-egg/state
 | `DW_PANEL_PORT` | 独立 | `43862` | 面板端口 |
 | `DW_UPSTREAM_PORT` | 独立 | `43861` | 模型 API 端口 |
 | `DW_CHROME_BIN` | 两种 | 按探测列表 | Chromium/Chrome/Edge 可执行文件绝对路径 |
-| `DW_EDGE_BIN` | 登录 | 无 | 图形登录用 Edge 路径 |
+| `DW_EDGE_BIN` | 两种 | 无 | Edge 可执行文件绝对路径；登录与签到共用 |
 | `DW_PUBLIC_ORIGIN` | 独立 | 无 | 云端公开 HTTPS Origin |
 | `DW_PROXY_TOKEN_FILE` | 独立 | 无 | 反代 token 文件路径 |
 | `DW_CLOUD_CONFIG` | 独立 | `.cloud-target.json` | 本机云端连接配置 |
@@ -503,7 +503,7 @@ tar -czf "magpie-doubao-egg-state-$(date +%Y%m%d-%H%M%S).tar.gz" \
 ```bash
 cd "/opt/magpie-doubao-egg"
 node -v                 # >= v22
-npm test                # 期望 88/88
+npm test                # 期望 93/93
 npm run check           # 期望退出码 0
 node launcher.mjs doctor
 node -e "import('./native/checkin-browser.mjs').then(m=>{const p=m.findChromium();console.log(JSON.stringify({chromium:p}));process.exit(p?0:2)})"
@@ -525,36 +525,36 @@ curl -s http://127.0.0.1:43862/api/snapshot -H 'X-Doubao-Panel: 1' | head -c 500
 
 > 部署副本如果出现“工作树内容新于自身 git HEAD”的状态，禁止执行 `git checkout`、`git stash`、`git reset`，否则会把已同步的新内容打回旧提交。
 
-## 11. 源码清洗状态（2026-12-11）
+## 11. 源码清洗状态（2026-12-11 第二轮）
+
+第一轮（提交 `c0c43a9`）清掉死资源与过时验收记录；第二轮把“工程一致性尾巴”逐项收口：
 
 | 检查项 | 结果 | 证据 |
 |---|---|---|
-| 最新提交 | `c0c43a948ac8d3a7163fc895000655673abeeb11` `chore: 清洗死资源与过时验收记录` | 【实测】`git log` |
-| 删除范围 | 8 张截图 + `docs/validation-v02.md`，共 9 个文件、30 行删除 | 【实测】`git show --stat c0c43a9` |
-| 工作树 | `git status --porcelain` 为空 | 【实测】 |
+| 提交基线 | `c0c43a948ac8d3a7163fc895000655673abeeb11` 删除 8 张截图 + `docs/validation-v02.md`（9 文件、30 行删除） | 【实测】`git show --stat c0c43a9` |
 | 死引用 | `docs/screenshots` / `validation-v02` 引用为 0 | 【实测】grep |
-| 重复文件 | 按 sha256 分组重复数为 0 | 【实测】 |
-| 空文件 | 0 个 | 【实测】 |
+| 重复文件 / 空文件 | 按 sha256 分组重复数 0、空文件 0 | 【实测】 |
 | 明文密钥模式 | `sk-*`、私钥、AKIA 等命中 0 | 【实测】grep |
-| 测试 | `npm test` 88/88；`npm run check` 退出 0 | 【实测】 |
-| 未完成层 | 打包、图标、脚本与文档一致性仍有多项未清洗，见第 12 节 | 【实测】 |
+| npm 打包 | `package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 共 93 文件 | 【实测】 |
+| npm 脚本 | 补 `start` / `stop` / `status` / `doctor` / `secure-cloud`，与 `docs/platforms.md` 一致 | 【实测】 |
+| 图标 | 由 `assets/icon.svg` 用无头 Chromium 渲染出 `assets/icon.png`（128×128 RGB）；`registry-entry.json` 指向真实存在的 PNG | 【实测】 |
+| 浏览器探测 | `findChromium()` 复用 `platform.mjs` 的 `browserCandidates()`，覆盖 Windows/macOS 默认 Chrome/Edge 路径，并支持 `DW_EDGE_BIN` | 【实测】 |
+| 文档令牌头 | `docs/cloud/README.md` 改为代码实际校验的 `X-Doubao-Egg-Token` | 【实测】 |
+| 脚本权限 | `start.sh` / `stop.sh` / `start.command` / `stop.command` / `scripts/browser_bridge.sh` 提交模式改为 `100755` | 【实测】`git ls-files -s` |
+| 一致性测试 | 新增 `test/package-consistency.test.mjs`（5 条），锁住 files/scripts/图标/文档头/浏览器优先级 | 【实测】 |
+| 测试 | `npm test` 93/93；`npm run check` 退出 0 | 【实测】 |
 
 ## 12. 已知差异与排障
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| `npm start` 报 `Missing script: "start"` | `package.json` 只有 `test` 与 `check` 脚本 | 用 `node launcher.mjs start` 或 `./start.sh` / `start.cmd` / `start.command` |
-| `npm stop` / `npm run doctor` / `npm run secure-cloud` 不存在 | 同上 | 分别改用 `node launcher.mjs stop`、`node launcher.mjs doctor`、`node launcher.mjs secure-cloud` |
-| `registry-entry.json` 的 `assets/icon.png` 404 | 仓库只有 `assets/icon.svg`，无 `icon.png` | 注册表图标改用 `assets/icon.svg` 或补一张 `icon.png` |
-| 独立网关在 Windows/macOS 签到返回 `unavailable` | `findChromium()` 只探测 Unix 路径 | 显式设置 `DW_CHROME_BIN` 为 Chrome/Edge 可执行文件绝对路径 |
-| `docs/cloud/README.md` 写 `X-Doubao-Proxy-Token` | 代码实际校验 `X-Doubao-Egg-Token` | 反代按 `X-Doubao-Egg-Token` 覆盖 |
-| `npm pack` 产物没有 `launcher.mjs` / `start.*` / `stop.*` / `scripts/` / `test/` | `package.json.files` 未列入这些路径 | 部署用 `git clone` 的完整源码树，不要用 npm tarball 做独立网关部署 |
-| 未装 Chromium 时签到 `unavailable` | `findChromium()` 返回 `null` | 安装 Chromium 或设置 `DW_CHROME_BIN` |
+| 签到 `unavailable` | `findChromium()` 返回 `null` | 安装 Chromium 或设置 `DW_CHROME_BIN` / `DW_EDGE_BIN` |
 | 签到 `auth` | 会话 Cookie 缺 `sessionid` | 重新登录或导入含完整 Cookie 的账号 JSON |
 | 签到 `pending` 后转 `abnormal` | 3 分钟复查一次仍未落账 | 面板手动重试；确认账号是否需要验证码 |
 | 面板 403「只接受受信任的面板入口」 | `Host` / `Origin` / `X-Doubao-Egg-Token` 不匹配 | 按反代配置逐项对齐，Host 和 Origin 大小写敏感 |
-| `docs/HANDOFF-doubao-checkin-20261210.md` 标注 `PAUSED` | 该档为 2026-12-10 交接快照；当前代码已实现浏览器签到，README 已列完整状态表 | 以当前代码与 README 为准，或更新交接档状态 |
+| `docs/HANDOFF-doubao-checkin-20261210.md` 标注 `PAUSED` | 该档为 2026-12-10 交接快照；当前代码已实现浏览器签到 | 以当前代码与本文件为准，或更新交接档状态 |
 | 仓库地址与注册表均指向 `245678000000` | 疑似占位账号 | 对外发布前替换为真实 GitHub 账号 |
+| `npm start` / `npm stop` / `npm run doctor` | 已补齐对应 npm 脚本 | 仍可直接用 `node launcher.mjs <action>` |
 
 ## 13. 安全边界
 

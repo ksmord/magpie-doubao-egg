@@ -31,7 +31,19 @@
     "agent.md",
     "CHANGELOG.md",
     "install.md",
-    "docs/cloud-deploy.md"
+    "docs/cloud-deploy.md",
+    "launcher.mjs",
+    "start.sh",
+    "start.cmd",
+    "start.command",
+    "stop.sh",
+    "stop.cmd",
+    "stop.command",
+    "scripts/",
+    "test/",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+    "docs/"
   ],
   "keywords": [
     "magpie",
@@ -53,7 +65,12 @@
   },
   "scripts": {
     "test": "node --test --test-isolation=none test/*.test.mjs",
-    "check": "node --check index.mjs && node --check src/plugin.mjs"
+    "check": "node --check index.mjs && node --check src/plugin.mjs",
+    "start": "node launcher.mjs start",
+    "stop": "node launcher.mjs stop",
+    "status": "node launcher.mjs status",
+    "doctor": "node launcher.mjs doctor",
+    "secure-cloud": "node launcher.mjs secure-cloud"
   },
   "magpie": {
     "name": "Doubao Work Egg",
