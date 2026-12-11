@@ -26,22 +26,35 @@ export function isAndroidHost(platform=process.platform,env=process.env){
  if(platform!=='linux')return false;
  try{return existsSync('/proc/1/cmdline')&&readFileSync('/proc/1/cmdline','utf8').includes('/system/bin/init');}catch{return false;}
 }
-// Termux 本体内直接唤起：am start 需要 com.android.shell 身份，Termux 是普通应用会被
-// SecurityException 拒绝；但 am broadcast 到 TermuxOpenReceiver 不受限（实测 result=0），
-// 由 Termux App 自己完成 startActivity。这是本机唯一可直接工作的路径。
+// Termux 本体内唤起：三条 am 路径的身份完全不同（全部实测）。
+// 1) /system/bin/am start  -> SecurityException: package=com.android.shell does not belong to uid=10353
+// 2) termux-open            -> am broadcast 到 TermuxOpenReceiver，result=0，但仅表示广播投递，不保证 startActivity
+// 3) /usr/bin/am（termux-am 0.8.1）-> 用 app_process 加载 am.apk，以 Termux 自身 uid 发 Intent，无报错，退出码 0
+// 因此按 3 -> 2 的顺序尝试，第一个退出码为 0 的就认定成功。
+const TERMUX_AM=['/data/data/com.termux/files/usr/bin/am'];
 const TERMUX_OPEN=['/data/data/com.termux/files/usr/bin/termux-open'];
-export async function openViaTermux(url,{spawnProcess=spawn,timeoutMs=6000}={}){
- if(!isAndroidHost())return false;
- const bin=TERMUX_OPEN.find(candidate=>{try{return existsSync(candidate);}catch{return false;}});
- if(!bin)return false;
+function firstExecutable(list){
+ for(const candidate of list){try{if(existsSync(candidate))return candidate;}catch{}}
+ return null;
+}
+async function runQuiet(bin,args,{spawnProcess=spawn,timeoutMs=6000}={}){
  try{
-  const child=spawnProcess(bin,[url],{stdio:['ignore','ignore','ignore'],shell:false,detached:false});
+  const child=spawnProcess(bin,args,{stdio:['ignore','ignore','ignore'],shell:false,detached:false});
   const code=await Promise.race([
    once(child,'exit').then(([status])=>status),
    pause(timeoutMs).then(()=>null),
   ]);
   return code===0;
  }catch{return false;}
+}
+export async function openViaTermux(url,{spawnProcess=spawn,timeoutMs=6000}={}){
+
+ if(!isAndroidHost())return false;
+ const termuxAm=firstExecutable(TERMUX_AM);
+ if(termuxAm&&await runQuiet(termuxAm,['start','-a','android.intent.action.VIEW','-d',url],{spawnProcess,timeoutMs}))return true;
+ const termuxOpen=firstExecutable(TERMUX_OPEN);
+ if(termuxOpen&&await runQuiet(termuxOpen,[url],{spawnProcess,timeoutMs}))return true;
+ return false;
 }
 
 // 写请求文件，由宿主侧 root 轮询脚本执行 am start，再写回结果。

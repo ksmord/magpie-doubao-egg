@@ -186,6 +186,10 @@
     <div class="dialog-actions"><button id="login-cookie-submit" class="primary" type="button">核验并接入</button></div>
     <p id="login-cookie-error" class="inline-error" role="alert" hidden></p>
   </div>
+  <!-- 用户点击驱动：浏览器会拦住后台进程发起的 Intent，但拦不住用户亲自点的 <a target=_blank>。
+       这是 Android 上唯一稳定能拉起系统默认浏览器的路径，因此把入口直接摆在面板里。 -->
+  <a id="open-doubao-direct" class="secondary" href="https://www.doubao.com/chat/" target="_blank" rel="noopener noreferrer">直接打开豆包官网登录<svg><use href="#i-arrow"/></svg></a>
+  <p class="subtle">若下方按钮点了没反应，用这个链接：它由你亲手点击，系统默认浏览器一定会打开。</p>
   <div class="dialog-actions"><button id="launch-login" class="primary" type="button">打开浏览器登录<svg><use href="#i-arrow"/></svg></button><button id="confirm-login" class="primary" type="button" hidden>完成登录并接入</button><button id="cancel-login" class="secondary" type="button" hidden>取消本次登录</button><button id="sync-existing" class="secondary" type="button" hidden>同步现有账号到云端</button><button id="login-refresh" class="secondary" type="button">刷新账号</button></div>
   <p id="sync-result" class="dialog-status" role="status" hidden></p>
   <p id="login-privacy" class="login-privacy"><svg><use href="#i-shield"/></svg><span id="login-privacy-text">登录后将此豆包会话保存到本机网关。临时窗口在接入成功或 10 分钟超时后关闭，无需手动复制凭据。</span></p>
