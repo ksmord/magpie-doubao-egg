@@ -3,7 +3,7 @@
 ## 一、安装到 Magpie
 
 ```sh
-magpie plugin add github:245678000000/magpie-doubao-egg
+magpie plugin add github:ksmord/magpie-doubao-egg
 ```
 
 或本地目录安装：

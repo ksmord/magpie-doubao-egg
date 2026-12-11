@@ -11,7 +11,7 @@
 ## 安装
 
 ```sh
-magpie plugin add github:245678000000/magpie-doubao-egg
+magpie plugin add github:ksmord/magpie-doubao-egg
 ```
 
 然后在 Magpie 里添加 **Doubao Work Egg** 供应商。登录方式是 API Key：在插件面板「密钥」页签发一把 `sk-de-` 开头的 Key 填入即可。

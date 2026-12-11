@@ -2,7 +2,7 @@
 
 > 项目：`magpie-doubao-egg`（Doubao Work Egg）
 > 版本：`0.0.1`
-> 源码基线：`master @ c0c43a948ac8d3a7163fc895000655673abeeb11`（2026-12-11 21:13:59 +0800），其上另有本文档与第二轮工程一致性修补（见第 11 节）
+> 源码基线：`main @ v0.0.1`（2026-12-11）
 > 本文件面向部署代理与运维人员。命令按“可直接复制”编写；含空格的路径一律加引号。文档与代码冲突时，以代码为准，冲突清单见第 12 节。
 
 ## 0. 一页结论
@@ -12,7 +12,7 @@
 - 要做**自动签到**：额外需要 **可执行的无头 Chromium**，以及已登录豆包账号的 Cookie（会话中必须含 `sessionid`）。
 - 自动签到不是系统 cron：调度器运行在网关进程内，每 25 秒 tick 一次，按 `Asia/Shanghai` 时区的 `scheduler.time`（默认 `09:30`）执行；**网关进程必须常驻**。
 - 无图形界面的服务器：在有浏览器的机器上完成账号登录并导出 `doubao-accounts-*.json`，再导入目标机；签到本身用无头 Chromium，不需要桌面。
-- 验收基线：`npm test` 为 93/93、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
+- 验收基线：`npm test` 为 94/94、`npm run check` 退出码 0、`node launcher.mjs doctor` 能输出 Node 与浏览器信息。
 
 ## 1. 组件与目录
 
@@ -130,7 +130,7 @@ node -e "import('./native/checkin-browser.mjs').then(m=>{const p=m.findChromium(
 ### 3.1 安装
 
 ```sh
-magpie plugin add github:245678000000/magpie-doubao-egg
+magpie plugin add github:ksmord/magpie-doubao-egg
 ```
 
 或本地目录：
@@ -503,7 +503,7 @@ tar -czf "magpie-doubao-egg-state-$(date +%Y%m%d-%H%M%S).tar.gz" \
 ```bash
 cd "/opt/magpie-doubao-egg"
 node -v                 # >= v22
-npm test                # 期望 93/93
+npm test                # 期望 94/94
 npm run check           # 期望退出码 0
 node launcher.mjs doctor
 node -e "import('./native/checkin-browser.mjs').then(m=>{const p=m.findChromium();console.log(JSON.stringify({chromium:p}));process.exit(p?0:2)})"
@@ -541,8 +541,8 @@ curl -s http://127.0.0.1:43862/api/snapshot -H 'X-Doubao-Panel: 1' | head -c 500
 | 浏览器探测 | `findChromium()` 复用 `platform.mjs` 的 `browserCandidates()`，覆盖 Windows/macOS 默认 Chrome/Edge 路径，并支持 `DW_EDGE_BIN` | 【实测】 |
 | 文档令牌头 | `docs/cloud/README.md` 改为代码实际校验的 `X-Doubao-Egg-Token` | 【实测】 |
 | 脚本权限 | `start.sh` / `stop.sh` / `start.command` / `stop.command` / `scripts/browser_bridge.sh` 提交模式改为 `100755` | 【实测】`git ls-files -s` |
-| 一致性测试 | 新增 `test/package-consistency.test.mjs`（5 条），锁住 files/scripts/图标/文档头/浏览器优先级 | 【实测】 |
-| 测试 | `npm test` 93/93；`npm run check` 退出 0 | 【实测】 |
+| 一致性测试 | 新增 `test/package-consistency.test.mjs`（6 条），锁住 files/scripts/图标/版本号/文档头/浏览器优先级 | 【实测】 |
+| 测试 | `npm test` 94/94；`npm run check` 退出 0 | 【实测】 |
 
 ## 12. 已知差异与排障
 
@@ -553,7 +553,7 @@ curl -s http://127.0.0.1:43862/api/snapshot -H 'X-Doubao-Panel: 1' | head -c 500
 | 签到 `pending` 后转 `abnormal` | 3 分钟复查一次仍未落账 | 面板手动重试；确认账号是否需要验证码 |
 | 面板 403「只接受受信任的面板入口」 | `Host` / `Origin` / `X-Doubao-Egg-Token` 不匹配 | 按反代配置逐项对齐，Host 和 Origin 大小写敏感 |
 | `docs/HANDOFF-doubao-checkin-20261210.md` 标注 `PAUSED` | 该档为 2026-12-10 交接快照；当前代码已实现浏览器签到 | 以当前代码与本文件为准，或更新交接档状态 |
-| 仓库地址与注册表均指向 `245678000000` | 疑似占位账号 | 对外发布前替换为真实 GitHub 账号 |
+| 仓库地址已统一为 `ksmord/magpie-doubao-egg` | 发布前原为占位账号 `245678000000` | 无需处理；如需迁移，改 `package.json.repository` 与 `registry-entry.json.icon` |
 | `npm start` / `npm stop` / `npm run doctor` | 已补齐对应 npm 脚本 | 仍可直接用 `node launcher.mjs <action>` |
 
 ## 13. 安全边界

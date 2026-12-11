@@ -1,9 +1,9 @@
 # CHANGELOG
 
-## Unreleased（2026-12-11 工程一致性收口）
+## 0.0.1（2026-12-11 工程一致性收口）
 
 ### 修复
-- **打包缺启动文件**：`package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 从 42 文件增至 91 文件，独立网关可按 tarball 部署。
+- **打包缺启动文件**：`package.json.files` 补入 `launcher.mjs`、`start.*`、`stop.*`、`scripts/`、`test/`、`SECURITY.md`、`THIRD_PARTY_NOTICES.md`、`docs/`；`npm pack --dry-run` 从 42 文件增至 93 文件，独立网关可按 tarball 部署。
 - **npm 脚本缺失**：补 `start` / `stop` / `status` / `doctor` / `secure-cloud`，与 `docs/platforms.md` 的 `npm start` / `npm stop` / `npm run doctor` 对齐。
 - **注册表图标 404**：`assets/icon.png` 由 `assets/icon.svg` 经无头 Chromium 渲染（128×128 RGB），`registry-entry.json` 指向该 PNG。
 - **签到浏览器探测只认 Unix**：`findChromium()` 复用 `platform.mjs` 的 `browserCandidates()`，覆盖 Windows/macOS 的 Chrome/Edge 标准安装路径，并支持 `DW_EDGE_BIN`。
@@ -11,8 +11,8 @@
 - **启动脚本无执行位**：`start.sh` / `stop.sh` / `start.command` / `stop.command` / `scripts/browser_bridge.sh` 提交模式改为 `100755`。
 
 ### 测试
-- 新增 `test/package-consistency.test.mjs`（5 条）：锁住 npm files/scripts、注册表图标、云端文档令牌头、`DW_CHROME_BIN` 优先级。
-- `npm test` 93/93；`npm run check` 退出码 0。
+- 新增 `test/package-consistency.test.mjs`（6 条）：锁住 npm files/scripts、注册表图标与版本号、云端文档令牌头、`DW_CHROME_BIN` 优先级。
+- `npm test` 94/94；`npm run check` 退出码 0。
 
 > 说明：`af56899` 将版本号从 `0.1.2` 重置为 `0.0.1` 属于视图层重写时的主动动作；`0.1.x` 历史条目保留，本段记录重置后的工程收口。
 

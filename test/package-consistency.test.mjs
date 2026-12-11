@@ -44,3 +44,10 @@ test('findChromium 优先采用 DW_CHROME_BIN',()=>{
  const bin=findChromium({DW_CHROME_BIN:process.execPath});
  assert.equal(bin,process.execPath);
 });
+
+// 注册表版本必须与 package.json 同步，避免市场缓存判断失效。
+test('registry-entry.json 版本号与 package.json 一致',async()=>{
+ const pkg=await readJson('package.json');
+ const entry=await readJson('registry-entry.json');
+ assert.equal(entry.version,pkg.version);
+});

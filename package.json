@@ -43,7 +43,8 @@
     "test/",
     "SECURITY.md",
     "THIRD_PARTY_NOTICES.md",
-    "docs/"
+    "docs/",
+    "LICENSE"
   ],
   "keywords": [
     "magpie",
@@ -57,11 +58,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/245678000000/magpie-doubao-egg.git"
+    "url": "git+https://github.com/ksmord/magpie-doubao-egg.git"
   },
-  "homepage": "https://github.com/245678000000/magpie-doubao-egg#readme",
+  "homepage": "https://github.com/ksmord/magpie-doubao-egg#readme",
   "bugs": {
-    "url": "https://github.com/245678000000/magpie-doubao-egg/issues"
+    "url": "https://github.com/ksmord/magpie-doubao-egg/issues"
   },
   "scripts": {
     "test": "node --test --test-isolation=none test/*.test.mjs",

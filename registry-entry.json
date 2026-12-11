@@ -1,7 +1,8 @@
 {
   "package": "magpie-doubao-egg",
   "name": "Doubao Work Egg",
-  "icon": "https://raw.githubusercontent.com/245678000000/magpie-doubao-egg/main/assets/icon.png",
+  "version": "0.0.1",
+  "icon": "https://raw.githubusercontent.com/ksmord/magpie-doubao-egg/main/assets/icon.png",
   "providers": [
     "doubaoegg"
   ],
