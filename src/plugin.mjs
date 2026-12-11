@@ -477,23 +477,35 @@ export const DoubaoEggPlugin = async (input = {}, options = {}) => {
         // 再精确取该号；旧实现总取第一个 ready 号，导致五个号都显示同一个别名。
         let auth = null;
         try { auth = await _getAuth(); } catch { /* 取不到就退回首个 ready 号 */ }
-        const uid = auth && (auth.uid || auth.accountId);
+        // 宿主传进来的可能是 uid、accountId、也可能是整个账号对象；逐个兜住，
+        // 否则一旦键名对不上就会静默退回 live[0]，于是多张卡片显示同一份额度。
+        const rawUid = auth && (auth.uid ?? auth.accountId ?? auth.id ?? auth.account?.id ?? auth.account?.uid);
+        const uid = typeof rawUid === "object" && rawUid ? (rawUid.id ?? rawUid.uid) : rawUid;
         const rows = svc.snapshot()?.accounts ?? [];
+        const match = (key) => rows.find((a) => String(a.id) === String(key) || String(a.name) === String(key));
         const live = rows.filter((a) => a.state === "ready" && Array.isArray(a.quota) && a.quota.length);
-        const pickOne = (uid && rows.find((a) => String(a.id) === String(uid))) || live[0] || rows.find((a) => a.state === "ready");
+        const pickOne = (uid && match(uid)) || live[0] || rows.find((a) => a.state === "ready");
         if (!pickOne) return { error: "无可用账号" };
-        try { await svc.quota(pickOne.id); } catch { /* 拉不到就用手上已有的 */ }
+        // 只在该账号还没有额度数据时才请求上游，避免每次刷新都打一次配额接口。
+        if (!Array.isArray(pickOne.quota) || !pickOne.quota.length) {
+          try { await svc.quota(pickOne.id); } catch { /* 拉不到就用手上已有的 */ }
+        }
         const acc = (svc.snapshot()?.accounts ?? []).find((a) => a.id === pickOne.id) ?? pickOne;
         const windows = (acc.quota ?? []).map((q) => ({
           name: q.label || "额度",
           display: q.view || undefined,
         }));
+        // 多账号时必须让宿主知道这行数字属于谁；否则卡片上五个号看起来一模一样。
+        const resolved = uid ? String(String(uid)) : "";
         return {
           plan: acc.plan || undefined,
           user: acc.name || undefined,
+          accountId: resolved || String(acc.id),
           balance: windows.length ? windows.map((w) => w.display).filter(Boolean).join(" · ") : undefined,
-          windows: windows.length ? windows : undefined,
-          error: windows.length ? undefined : "该账号暂无额度数据",
+          windows: windows.length
+            ? windows.map((w) => ({ name: w.name, display: w.display, remaining: w.remaining, total: w.total, used: w.used, percent: w.percent }))
+            : undefined,
+          error: windows.length ? undefined : "该账号暂无额度数据，点面板「更新额度」重试",
         };
       },
       // 宿主若调用则优雅收网关；不调用也无妨，hookExit 已兜底

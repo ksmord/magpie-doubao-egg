@@ -146,8 +146,31 @@ function quotaView(overview,entry){
   return {label:[group,time].filter(Boolean).join(' '),view};
  });
  if(!enterprise){
+  // 奖励额度和订阅额度是两套账：前者是活动赠送的，后者才是每月套餐。
+  // 旧写法只认 window_type===3，且不给 used/total 拆开说明，导致面板上
+  // 「剩 800 额度」和「每月 已用 0%」并排出现时看不出哪个是哪个。
   const bonus=limits(data.incentive_quota_section).find(({window})=>Number(window?.window_type)===3)?.window;
-  if(bonus){const total=value(bonus.total_amount),used=value(bonus.used_amount);windows.push({label:'奖励额度',view:total!==undefined&&used!==undefined?'剩 '+Math.max(0,total-used)+' 额度':'余额待同步'});}
+  if(bonus){
+   const total=value(bonus.total_amount),used=value(bonus.used_amount);
+   const pct=value(bonus.used_percent);
+   const left=total!==undefined&&used!==undefined?Math.max(0,total-used):undefined;
+   const parts=[];
+   if(pct!==undefined)parts.push('已用 '+pct+'%');
+   if(left!==undefined)parts.push('剩 '+left+' 额度');
+   windows.push({label:'奖励额度',view:parts.length?parts.join(' · '):'余额待同步',remaining:left,total,used,percent:pct});
+  }
+  // 套餐侧（window_type 1/2/4）可能因 hasActiveSubscription 判定而整体丢失，
+  // 这里补一路兜底：即使没订阅标记，只要拿到了订阅窗口也照样展示。
+  if(!rows.length&&!enterprise){
+   const pkg=limits(data.quota_package_section).filter(({window})=>Number(window?.window_type)!==3);
+   for(const {group,window} of pkg){
+    const pct=value(window.used_percent),total=value(window.total_amount),used=value(window.used_amount);
+    const type=Number(window.window_type),time={1:'5 小时',2:'近 7 天',4:'每月'}[type]||'订阅额度';
+    const view=window.unlimited===true||type===1&&window.exemption?.active===true?'不限':
+     pct!==undefined?'已用 '+pct+'%':used!==undefined&&total!==undefined?used+' / '+total:'额度待同步';
+    windows.push({label:[group,time].filter(Boolean).join(' '),view,percent:pct,total,used});
+   }
+  }
  }
  const plan=clean(entry?.data?.membership_display_name??entry?.data?.current_subscription?.display?.short_name??
   data.membership_display_name??data.current_subscription?.display?.short_name);
