@@ -120,24 +120,38 @@ function resolveDataDir(raw) {
 }
 
 // ── 网关生命周期 ──────────────────────────────────────────────────────────
-let gateway = null;
-let starting = null;
-let exitHooked = false;
+// P10 [2026-12-11 实测]：ESM 按模块 URL 分开缓存。宿主同时加载 index.mjs 与
+// src/plugin.mjs 时，同一份代码会成为两个独立模块实例，各自持有一份 gateway，
+// 于是各起一个面板监听（43862 与 43863 同时响应），并且各自打开同一份 vault，
+// 写入时互相覆盖。改为挂在 globalThis 上：跨模块实例只有一份单例。
+const GW_STATE = (globalThis[Symbol.for("magpie-doubao-egg.gateway-state")] ??= {
+  gateway: null, starting: null, exitHooked: false,
+});
+let gateway = GW_STATE.gateway;
+let starting = GW_STATE.starting;
+let exitHooked = GW_STATE.exitHooked;
+// 所有读写都回落到 GW_STATE，跨实例可见。
+const getGateway = () => GW_STATE.gateway;
+const setGateway = (v) => { GW_STATE.gateway = v; gateway = v; };
+const getStarting = () => GW_STATE.starting;
+const setStarting = (v) => { GW_STATE.starting = v; starting = v; };
+function markExitHooked() { if (GW_STATE.exitHooked) return false; GW_STATE.exitHooked = true; exitHooked = true; return true; }
 
 function hookExit() {
-  if (exitHooked) return;
-  exitHooked = true;
+  if (!markExitHooked()) return;
   // magpie 不保证调用 auth.unload；补进程退出兜底，避免内嵌网关泄漏端口
-  const bye = () => { try { gateway?.stop?.(); } catch { /* 同步尽力而为 */ } };
+  const bye = () => { try { getGateway()?.stop?.(); } catch { /* 同步尽力而为 */ } };
   try { process.once("exit", bye); } catch { /* 忽略 */ }
   try { process.once("SIGTERM", () => { bye(); process.exit(0); }); } catch { /* 忽略 */ }
   try { process.once("SIGINT", () => { bye(); process.exit(0); }); } catch { /* 忽略 */ }
 }
 
 async function ensureGateway(options = {}) {
-  if (gateway) return gateway;
-  if (starting) return starting;
-  starting = (async () => {
+  const live = getGateway();
+  if (live) return live;
+  const pending = getStarting();
+  if (pending) return pending;
+  setStarting((async () => {
     const panelPort = Number(options.panelPort) || DEFAULT_PANEL_PORT;
     const dataDir = resolveDataDir(options.dataDir);
     hookExit();
@@ -170,7 +184,7 @@ async function ensureGateway(options = {}) {
           proxyToken: pick(options.proxyToken, process.env.DOUBAO_EGG_PROXY_TOKEN),
           bindHost: pick(options.bindHost, process.env.DOUBAO_EGG_BIND_HOST),
         });
-        gateway = gw;
+        setGateway(gw);
         // 模型目录直接从服务层取，无需回环 HTTP。
         try {
           const snap = gw.services?.snapshot?.() ?? {};
@@ -195,19 +209,19 @@ async function ensureGateway(options = {}) {
         return gw;
       } catch (e) {
         lastErr = e;
-        gateway = null;
+        setGateway(null);
         // 端口冲突才 +1 重试；其他错误（目录/权限/配置）直接抛
         if (!/EADDRINUSE|listen/i.test(String(e?.message)) && e?.code !== "EADDRINUSE") throw e;
       }
     }
     throw lastErr ?? new Error("面板端口探测失败");
-  })();
-  try { return await starting; } finally { starting = null; }
+  })());
+  try { return await getStarting(); } finally { setStarting(null); }
 }
 
 async function stopGateway() {
-  const g = gateway;
-  gateway = null;
+  const g = getGateway();
+  setGateway(null);
   dynamicModels = null;
   runtimeModelPort = DEFAULT_MODEL_PORT;
   if (g?.stop) await g.stop();
@@ -449,14 +463,14 @@ export const DoubaoEggPlugin = async (input = {}, options = {}) => {
           baseURL: "https://doubaoegg.local/v1",
           apiKey: "public",
           // 传入一个"取即时 services"的闭包：每次调用都拿当前网关实例，重启用也跟得上。
-          fetch: makeLoaderFetch(() => gateway?.services ?? gw.services),
+          fetch: makeLoaderFetch(() => getGateway()?.services ?? gw.services),
         };
       },
       // 额度：宿主通过 auth.usage(getAuth, provider) 取这里的数据，
       // 面板卡片上那行「暂无额度数据」就是它没实现时的默认文案。
       // 返回结构按 magpie 的 usage 约定：plan / balance（字符串）/ windows（百分比）。
       async usage(_getAuth, provider) {
-        const gw = gateway;
+        const gw = getGateway();
         const svc = gw?.services;
         if (!svc) return { error: "面板未就绪" };
         // 宿主按账号键逐个调用本钩子：先用 getAuth() 拿到当前账号的 uid，
