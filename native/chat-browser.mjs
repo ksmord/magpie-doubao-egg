@@ -1,0 +1,229 @@
+// native/chat-browser.mjs —— 浏览器代打 chat/completion（a_bogus 由页面自身签名）
+//
+// 背景【实测 2026-12-11】：裸 fetch 调 https://www.doubao.com/chat/completion 一律
+// 返回 710022004（decision.type=verify / subtype=semantic_reasoning），而同一份 cookie
+// 在真浏览器页面上下文里用 window.fetch 调同一接口返回 200 + SSE_ACK。
+// 原因：页面把 window.fetch / XHR 包了一层 bdms 签名器，自动补 a_bogus；Node 侧复刻不了。
+// 所以这里用 headless chromium + CDP，把请求放进页面上下文发出，再把 SSE 桥回 Node。
+//
+// 设计：单个浏览器实例串行复用；每个 chat 在 page 里跑一个异步任务，把收到的文本
+// 累积到 window.__dwChat.text，Node 侧轮询切片，转成 ReadableStream 交给 decodeEvents。
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+const CHAT_URL='https://www.doubao.com/chat/';
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+class CDP{
+ constructor(ws){this.ws=ws;this.id=0;this.waiters=new Map();
+  ws.addEventListener('message',ev=>{const m=JSON.parse(typeof ev.data==='string'?ev.data:ev.data.toString());
+   if(m.id&&this.waiters.has(m.id)){const w=this.waiters.get(m.id);this.waiters.delete(m.id);m.error?w.rej(new Error(JSON.stringify(m.error))):w.res(m.result);}});}
+ send(method,params={}){const id=++this.id;return new Promise((res,rej)=>{this.waiters.set(id,{res,rej});this.ws.send(JSON.stringify({id,method,params}));});}
+ close(){try{this.ws.close();}catch{}}
+}
+
+async function connect(port){
+ for(let i=0;i<60;i++){
+  try{
+   const r=await fetch(`http://127.0.0.1:${port}/json`);
+   const list=await r.json();
+   const page=list.find(t=>t.type==='page');
+   if(page){
+    const ws=new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((res,rej)=>{ws.addEventListener('open',res);ws.addEventListener('error',rej);});
+    return new CDP(ws);
+   }
+  }catch{}
+  await sleep(250);
+ }
+ throw new Error('浏览器调试端口未就绪');
+}
+
+function cookieSignature(cookieHeader){
+ return String(cookieHeader||'').split(';').map(p=>p.trim()).filter(Boolean).sort().join(';').slice(0,4000);
+}
+
+function cookiePairs(cookieHeader){
+ const out=[];
+ for(const part of String(cookieHeader||'').split(';')){
+  const i=part.indexOf('=');
+  if(i<=0)continue;
+  const name=part.slice(0,i).trim(),value=part.slice(i+1).trim();
+  if(!name||/[;,\s]/.test(name))continue;
+  out.push({name,value});
+ }
+ return out;
+}
+
+function startScript(payload,slot){
+ return `(()=>{
+  const st={status:0,text:'',done:false,error:null};
+  window.__dwChats=window.__dwChats||{};
+  window.__dwChats[${JSON.stringify(slot)}]=st;
+  (async()=>{
+   try{
+    const qs=new URLSearchParams({aid:'1044603',real_aid:'1044603',device_platform:'web',version_code:'20800',samantha_web:'1',web_platform:'desktop',doubao_device_platform:'desktop',client_platform:'pc_client',pkg_type:'release_version',runtime:'web',runtime_version:'3.42.2',pc_version:'2.33.5',doubao_pc_version:'2.33.5','use-olympus-account':'1',language:'zh',region:'CN',sys_region:'CN'});
+    const r=await window.fetch('/chat/completion?'+qs.toString(),{method:'POST',headers:{'Content-Type':'application/json','Accept':'text/event-stream, application/json','Agw-Js-Conv':'str'},body:JSON.stringify(${JSON.stringify(payload)})});
+    st.status=r.status;
+    const rd=r.body.getReader(),dec=new TextDecoder();
+    for(;;){const {done,value}=await rd.read();if(done)break;st.text+=dec.decode(value,{stream:true});}
+    st.done=true;
+   }catch(e){st.error=String(e&&e.message||e);st.done=true;}
+  })();
+  return true;
+ })()`;
+}
+
+// 一个浏览器实例，串行复用。
+export class ChatBrowser{
+ constructor({chromium,timeoutMs=600000,idleMs=120000}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
+
+ async ensure(){
+  this.cancelIdle();
+  if(this.ready&&this.cdp&&this.cdp.ws&&this.cdp.ws.readyState===1)return;
+  if(this.ready){await this.close();}
+  if(!this.chromium)throw new Error('未找到 chromium');
+  this.port=9500+Math.floor(Math.random()*400);
+  this.profile=await mkdtemp(join(tmpdir(),'dw-chat-'));
+  this.proc=spawn(this.chromium,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--remote-debugging-port='+this.port,'--user-data-dir='+this.profile,'--window-size=1280,900','--user-agent='+UA,'about:blank'],{stdio:['ignore','ignore','ignore'],detached:true});
+  this.cdp=await connect(this.port);
+  await this.cdp.send('Page.enable');
+  await this.cdp.send('Runtime.enable');
+  await this.cdp.send('Network.enable');
+  await this.cdp.send('Network.setUserAgentOverride',{userAgent:UA,platform:'Win32'});
+  await this.cdp.send('Page.navigate',{url:CHAT_URL});
+  await sleep(6000);
+  this.ready=true;
+ }
+
+ async setCookies(cookieHeader){
+  const pairs=cookiePairs(cookieHeader);
+  if(!pairs.length)throw new Error('缺少登录 Cookie');
+  for(const c of pairs){try{await this.cdp.send('Network.setCookie',{name:c.name,value:c.value,domain:'.doubao.com',path:'/'});}catch{}}
+ }
+
+ async chat(session,payload,{signal}={}){
+  const pairs=cookiePairs(session?.cookieHeader);
+  if(!pairs.length)throw new Error('缺少登录 Cookie');
+  const run=async()=>{
+   await this.ensure();
+   // P2 [2026-12-11 实测]：旧写法每个请求都重新导航并硬等 5s，加上 ensure() 的 6s，单请求固定白睡 11s。
+   // 现在：cookie 指纹不变就沿用已破载页面，变更才重建会话。
+   const sig=cookieSignature(session.cookieHeader);
+   if(sig!==this.cookieSig){
+    await this.setCookies(session.cookieHeader);
+    await this.cdp.send('Page.navigate',{url:CHAT_URL});
+    await sleep(5000);
+    this.cookieSig=sig;
+   }
+   const slot='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+   const started=await this.cdp.send('Runtime.evaluate',{expression:startScript(payload,slot),returnByValue:true});
+   if(!started?.result?.value)throw new Error('浏览器页面拒绝启动请求');
+   const deadline=Date.now()+this.timeoutMs;
+   const self=this;
+   let finish;
+   const gate=new Promise((r)=>{finish=r;});
+   const stream=new ReadableStream({
+    async start(controller){
+     const encoder=new TextEncoder();let offset=0;
+     try{
+      for(;;){
+       if(signal?.aborted)throw new Error('已取消');
+       if(Date.now()>deadline)throw new Error('豆包工作响应超时');
+       const st=await self.cdp.send('Runtime.evaluate',{expression:`(window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}])?{len:window.__dwChats[${JSON.stringify(slot)}].text.length,done:window.__dwChats[${JSON.stringify(slot)}].done,error:window.__dwChats[${JSON.stringify(slot)}].error,status:window.__dwChats[${JSON.stringify(slot)}].status}:null`,returnByValue:true});
+       const v=st?.result?.value;
+       if(!v)throw new Error('浏览器页面已丢失请求状态');
+       if(v.len>offset){
+        const chunk=await self.cdp.send('Runtime.evaluate',{expression:`window.__dwChats[${JSON.stringify(slot)}].text.slice(${offset},${v.len})`,returnByValue:true});
+        const text=chunk?.result?.value||'';
+        if(text){offset+=text.length;controller.enqueue(encoder.encode(text));}
+       }
+       if(v.done){
+        if(v.error)throw new Error(v.error);
+        break;
+       }
+       await sleep(250);
+      }
+      controller.close();
+     }catch(e){controller.error(e);}
+     finally{finish();await self.release(slot).catch(()=>{});}
+    },
+    cancel(){finish();void self.release(slot).catch(()=>{});}
+   });
+   return {response:new Response(stream,{status:200,headers:{'content-type':'text/event-stream; charset=utf-8'}}),gate};
+  };
+  const attempt=async()=>{
+   try{return await run();}
+   catch(e){
+    const msg=String(e?.message||'');
+    if(/浏览器调试端口未就绪|页面已丢失请求状态|socket|WebSocket|closed/i.test(msg)){
+     await this.close();
+     return await run();
+    }
+    throw e;
+   }
+  };
+  // 锁覆盖整条流：下一个请求要等当前流真正结束才能导航，
+  // 否则 Page.navigate 会直接打断前一个请求的页面内 fetch。
+  const prev=this.queue;
+  let unlock;
+  this.queue=new Promise((r)=>{unlock=r;});
+  const hold=()=>{try{unlock();}catch{}this.scheduleIdle();};
+  let pair;
+  try{pair=await prev.then(attempt,attempt);}
+  catch(e){hold();throw e;}
+  pair.gate.then(hold,hold);
+  return pair.response;
+ }
+
+ scheduleIdle(){
+  this.cancelIdle();
+  if(!this.idleMs||this.idleMs<=0)return;
+  this.idleTimer=setTimeout(()=>{void this.close();},this.idleMs);
+  this.idleTimer.unref?.();
+ }
+ cancelIdle(){if(this.idleTimer){clearTimeout(this.idleTimer);this.idleTimer=null;}}
+
+ // P2：不杀进程，只打掉页面里的任务面，让下一个请求复用同一个 chromium。
+ async release(slot){try{await this.cdp?.send('Runtime.evaluate',{expression:`try{window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}]&&(window.__dwChats[${JSON.stringify(slot)}].dead=true)}catch(e){}`,returnByValue:true});}catch{}this.scheduleIdle();}
+ async close(){
+  this.cancelIdle();
+  try{this.cdp?.close();}catch{}
+  const proc=this.proc,profile=this.profile;
+  this.ready=false;this.cdp=null;this.proc=null;this.profile=null;this.cookieSig=null;
+  if(proc&&proc.pid){
+   // detached spawn → 整组一起杀，zygote/renderer/utility 不漏。
+   try{process.kill(-proc.pid,'SIGKILL');}catch{}
+   try{proc.kill('SIGKILL');}catch{}
+   await new Promise(r=>{if(proc.exitCode!==null||proc.signalCode)return r();proc.once('exit',r);setTimeout(r,3000);});
+  }
+  // crashpad_handler 会被 reparent 到 pid 1，进程组杀不到；按 user-data-dir 再扫一遍 /proc。
+  if(profile){
+   const {readdirSync,readFileSync}=await import('node:fs');
+   for(let round=0;round<6;round++){
+    let hit=false;
+    for(const d of readdirSync('/proc')){
+     if(!/^\d+$/.test(d))continue;
+     let cmd='';
+     try{cmd=readFileSync('/proc/'+d+'/cmdline','utf-8').split('\0').join(' ');}catch{continue}
+     if(!cmd.includes(profile))continue;
+     hit=true;
+     try{process.kill(Number(d),'SIGKILL');}catch{}
+    }
+    if(!hit)break;
+    await new Promise(r=>setTimeout(r,300));
+   }
+  }
+  // 目录清理：句柄释放有延迟，最多重试 20 次（10 秒）。
+  for(let i=0;i<20;i++){
+   if(!profile)break;
+   try{await rm(profile,{recursive:true,force:true});break;}
+   catch{await new Promise(r=>setTimeout(r,500));}
+  }
+ }
+}
+
+export function createChatBrowser(opts){return new ChatBrowser(opts);}

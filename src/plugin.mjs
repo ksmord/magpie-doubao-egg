@@ -1,0 +1,434 @@
+// src/plugin.mjs — magpie-doubao-egg 供应商钩子主体（index.mjs 再导出）。
+//
+// 契约来源【实测】——对照在盘可运行范本逐行核对：
+//  - zfr-github-src/src/plugin.mjs（能加载的 provider 插件金标准）：
+//      · config(cfg) 是 **mutate** cfg.provider[id]，不是 return 新对象
+//      · modelEntry.api.url 是**完整 chat 端点** `${base}/chat/completions`
+//      · auth.methods 是**数组** [{type:'api', label:'字符串', placeholder, prompts:[{type,key,message:'字符串'}]}]
+//      · auth.loader(getAuth) -> { baseURL, apiKey, fetch(input, init) }
+//  - magpie-workbuddy-tasks/index.mjs:268（export const XxxPlugin = async (input, options) => hooks）
+//
+// 网关真实契约【实测】：
+//  - native/gateway.mjs:49 startNative 返回 {services, stop, modelOrigin, panelOrigin, modelPort, panelPort}
+//  - native/model-api.mjs:50 拒绝带 origin / sec-fetch-site:cross-site 的请求（403）
+//  - native/model-api.mjs:52 路由由 Magpie 决定：宿主已判定调用方资格，网关内不做库内 Key 校验；
+//    无 Authorization 的本机回环请求同样放行（仍受 origin/cross-site 闸约束）
+//  - 网关只服务 /v1/models 与 /v1/chat/completions
+//
+// 数据目录红线【实测 private-files.mjs + native/store.mjs】：
+//  - store 每次打开都对库文件 assertPrivate 校验 mode&0o077
+//  - Android /sdcard(FUSE) chmod 无效、mode 恒 0660/0777 → **二次启动必失败**
+//  - 因此 dataDir 默认落应用私有目录（os.homedir()/.config/magpie/<id>），禁用 /sdcard
+
+import { startNative } from "../native/gateway.mjs";
+import { findChromium } from "../native/checkin-browser.mjs";
+import { fileURLToPath } from "node:url";
+import { dirname, join, resolve } from "node:path";
+import { homedir } from "node:os";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..");
+
+const PROVIDER_ID = "doubaoegg";
+const NPM = "@ai-sdk/openai-compatible";
+const KEY_PREFIX = "sk-de-";
+const DEFAULT_MODEL_PORT = 43861;
+const DEFAULT_PANEL_PORT = 43862;
+
+// ── 模型目录 ──────────────────────────────────────────────────────────────
+const STATIC_MODELS = [
+  { id: "doubao-seed-1-6", context: 256000, output: 32000, vision: true, reasoning: true },
+  { id: "doubao-seed-1-6-flash", context: 256000, output: 32000, vision: true, reasoning: false },
+  { id: "doubao-1-5-thinking-pro-m", context: 128000, output: 16000, vision: true, reasoning: true },
+  { id: "doubao-1-5-vision-pro", context: 32000, output: 12000, vision: true, reasoning: false },
+  { id: "doubao-1-5-vision-lite", context: 32000, output: 12000, vision: true, reasoning: false },
+];
+let dynamicModels = null;
+let runtimeModelPort = DEFAULT_MODEL_PORT;
+
+const chatUrlOf = () => `https://doubaoegg.local/v1/chat/completions`;
+
+const modelEntry = (m) => ({
+  id: m.id,
+  name: m.id,
+  // 宿主按此 URL 显示/探测；真实聊天由 auth.loader 的 fetch 进程内转发，
+  // 统一走 Magpie 网关，不指向本机 43861。【对齐 zfr apiUrlOf()】
+  api: { id: m.id, url: chatUrlOf(), npm: NPM },
+  status: "active",
+  headers: {},
+  options: {},
+  // 倍率是豆包相对订阅的扣费系数，与 cost（每百万 token 单价）量纲不同：
+  // 只放 rate，cost 一律 0 不编造价格。上游没给倍率时为 null。
+  cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+  ...(Number.isFinite(m.rate) ? { rate: m.rate } : {}),
+  limit: { context: m.context, output: m.output },
+  capabilities: {
+    temperature: true,
+    reasoning: !!m.reasoning,
+    attachment: !!m.vision,
+    toolcall: true,
+    input: { text: true, image: !!m.vision, audio: false, video: false, pdf: false },
+    output: { text: true, image: false, audio: false, video: false, pdf: false },
+  },
+});
+
+// 插件只负责把上游真实模型全部暴露给宿主；
+// 「哪些模型对外可见」由 magpie 的路由组决定，插件不做二次过滤。
+const modelsAsConfig = () => {
+  const src = dynamicModels ?? STATIC_MODELS;
+  const out = {};
+  for (const m of src) if (!out[m.id]) out[m.id] = modelEntry(m);
+  return out;
+};
+
+// 模块级取值：先显式配置，再环境变量，都没有则空串。
+function pick(a, b) {
+  if (a !== undefined && a !== null && a !== "") return a;
+  if (b !== undefined && b !== null && b !== "") return b;
+  return "";
+}
+
+// ── dataDir 解析：禁止 /sdcard（P0 修复）─────────────────────────────────────
+function resolveDataDir(raw) {
+  const fallback = join(homedir(), ".config", "magpie", PROVIDER_ID);
+  // P1 [2026-12-11 实测]：plugins.json 里 "dataDir": false 这类非字符串值，
+  // 旧写法 String(false) 得到字面量 "false"，resolve 后落成同级 magpie/false 目录，
+  // 与 PROVIDER_ID=doubaoegg 的默认库目录长期分叉（两份 vault 并存）。
+  // 非字符串、以及 true/false/on/off 类伪路径，一律回落到私有默认目录。
+  const usable = (v) => typeof v === "string" && v.trim() !== "" && !/^(?:true|false|on|off|null|undefined)$/i.test(v.trim());
+  const chosen = usable(raw) ? raw.trim() : "";
+  const dir = resolve(chosen || fallback);
+  if (/^\/(sdcard|storage\/emulated)\//.test(dir)) {
+    throw new Error(
+      `dataDir 不能位于外部存储（${dir}）：Android FUSE 无法设置私有权限，` +
+      `网关二次启动会因库文件权限校验失败。请改用应用私有目录，例如 ${fallback}`
+    );
+  }
+  return dir;
+}
+
+// ── 网关生命周期 ──────────────────────────────────────────────────────────
+let gateway = null;
+let starting = null;
+let exitHooked = false;
+
+function hookExit() {
+  if (exitHooked) return;
+  exitHooked = true;
+  // magpie 不保证调用 auth.unload；补进程退出兜底，避免内嵌网关泄漏端口
+  const bye = () => { try { gateway?.stop?.(); } catch { /* 同步尽力而为 */ } };
+  try { process.once("exit", bye); } catch { /* 忽略 */ }
+  try { process.once("SIGTERM", () => { bye(); process.exit(0); }); } catch { /* 忽略 */ }
+  try { process.once("SIGINT", () => { bye(); process.exit(0); }); } catch { /* 忽略 */ }
+}
+
+async function ensureGateway(options = {}) {
+  if (gateway) return gateway;
+  if (starting) return starting;
+  starting = (async () => {
+    const panelPort = Number(options.panelPort) || DEFAULT_PANEL_PORT;
+    const dataDir = resolveDataDir(options.dataDir);
+    hookExit();
+    let lastErr;
+    for (let i = 0; i < 16; i++) {
+      const pp = panelPort + i;
+      try {
+        // 只起面板服务，panelOnly=true → 不对外暴露任何模型端口；
+        // 聊天转发由 loader.fetch 进程内直连 services.chat，统一走 Magpie 网关。
+        const gw = await startNative({
+          dir: dataDir,
+          panelOnly: true,
+          panelPort: pp,
+          bootstrapKey: options.bootstrapKey,
+          // 手机版真签到依赖系统 chromium；显式传探测结果，避免插件进程里 PREFIX 缺失时找不到。
+          chromeBin: findChromium(),
+          // 云端部署：ensureGateway 是模块级函数，看不到 DoubaoEggPlugin 闭包里的 option()，
+          // 所以这里直接从 options / process.env 取，不依赖闭包。
+          // publicOrigin 与 proxyToken 必须同时给；只给 token 会在 gateway 里报错。
+          publicOrigin: pick(options.publicOrigin, process.env.DOUBAO_EGG_PUBLIC_ORIGIN),
+          proxyToken: pick(options.proxyToken, process.env.DOUBAO_EGG_PROXY_TOKEN),
+          bindHost: pick(options.bindHost, process.env.DOUBAO_EGG_BIND_HOST),
+        });
+        gateway = gw;
+        // 模型目录直接从服务层取，无需回环 HTTP。
+        try {
+          const snap = gw.services?.snapshot?.() ?? {};
+          // 倍率随目录一起带出：modelDetails 由服务层按模型聚合，缺失时为 null
+          const details = snap.modelDetails ?? [];
+          const byId = new Map(details.map((d) => [d.id, d]));
+          // 上游不一定会给 context/output；给了就用，没给才回落到保守值，
+          // 不再统一写死 128000/16000（那会把 256k 模型的窗口报成 128k）。
+          const list = gw.services?.catalog?.()?.map((id) => {
+            const d = byId.get(id) ?? {};
+            return {
+              id,
+              context: Number.isFinite(d.context) ? d.context : 128000,
+              output: Number.isFinite(d.output) ? d.output : 16000,
+              vision: d.vision === true,
+              reasoning: d.reasoning === true,
+              rate: Number.isFinite(d.rate) ? d.rate : null,
+            };
+          }) ?? null;
+          if (list?.length) dynamicModels = list;
+        } catch { /* 目录拉取失败不影响服务，用静态基线 */ }
+        return gw;
+      } catch (e) {
+        lastErr = e;
+        gateway = null;
+        // 端口冲突才 +1 重试；其他错误（目录/权限/配置）直接抛
+        if (!/EADDRINUSE|listen/i.test(String(e?.message)) && e?.code !== "EADDRINUSE") throw e;
+      }
+    }
+    throw lastErr ?? new Error("面板端口探测失败");
+  })();
+  try { return await starting; } finally { starting = null; }
+}
+
+async function stopGateway() {
+  const g = gateway;
+  gateway = null;
+  dynamicModels = null;
+  runtimeModelPort = DEFAULT_MODEL_PORT;
+  if (g?.stop) await g.stop();
+}
+
+// ── 请求转发（进程内直连 services，统一走 Magpie 网关）──────────────────────
+/**
+ * auth.loader 返回的 fetch(input, init) 由宿主调用：f(url,{method,headers,body,signal})。
+ * 这里**不再回环打本机模型端口**，直接在进程内调 services.chat / services.catalog，
+ * 由 Magpie 自己的网关统一承载。返回标准 Web Response（SSE 流或 JSON）。
+ * 【对齐 zfr plugin.mjs:112-155 的 loader.fetch 形态】
+ */
+function makeLoaderFetch(getServices) {
+  const failResponse = (status, message, type = "invalid_request_error") =>
+    new Response(JSON.stringify({ error: { message, type } }), {
+      status,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+
+  const finalUsage = (base, text, reasoning) => {
+    const rough = (str) => (str ? Math.max(1, Math.ceil(str.length / 2)) : 0);
+    const completion = rough(text) + rough(reasoning);
+    const prompt = Number.isFinite(base?.prompt_tokens) ? base.prompt_tokens : 0;
+    if (!prompt && !completion) return undefined;
+    return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion };
+  };
+
+  return async function loaderFetch(input, init = {}) {
+    const services = getServices();
+    if (!services) return failResponse(503, "豆包 Egg 服务尚未就绪。", "upstream_unavailable");
+
+    const rawUrl = input instanceof Request ? input.url : String(input);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const path = rawUrl.replace(/^[a-z]+:\/\/[^/]+/i, "").split("?")[0] || "/";
+    const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+
+    // GET /v1/models —— 直接从服务层目录出清单
+    if (method === "GET" && /\/models$/.test(path)) {
+      const ids = services.catalog();
+      return new Response(
+        JSON.stringify({ object: "list", data: ids.map((id) => ({ id, object: "model", owned_by: "doubaoegg" })) }),
+        { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }
+      );
+    }
+
+    // POST /v1/chat/completions —— 进程内跑 services.chat
+    if (method === "POST" && /\/chat\/completions$/.test(path)) {
+      const rawBody = init?.body ?? (input instanceof Request ? await input.clone().text() : "");
+      let body;
+      try { body = JSON.parse(typeof rawBody === "string" ? rawBody : new TextDecoder().decode(rawBody)); }
+      catch { return failResponse(400, "请求体不是合法 JSON。"); }
+
+      const ids = services.catalog();
+      if (!ids.includes(body.model)) return failResponse(404, "模型未接入。", "model_not_found");
+
+      const idInfo = { id: "chatcmpl-" + Math.random().toString(36).slice(2), created: Math.floor(Date.now() / 1000), model: body.model };
+      const chunk = (delta, finish_reason = null) => ({ ...idInfo, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }] });
+
+      try {
+        if (body.stream) {
+          const self = { controller: null };
+          const stream = new ReadableStream({
+            async start(controller) {
+              const enc = new TextEncoder();
+              const write = (obj) => controller.enqueue(enc.encode("data: " + JSON.stringify(obj) + "\n\n"));
+              try {
+                write(chunk({ role: "assistant" }));
+                let size = 0, usage = null, text = "", reasoning = "";
+                for await (const delta of services.chat(body, { signal, requestId: idInfo.id })) {
+                  if (delta.usage) { usage = { ...delta.usage }; continue; }
+                  size += (delta.content || delta.reasoning_content || "").length;
+                  if (size > 16 * 1024 * 1024) throw new Error("输出超过网关大小限制。");
+                  text += delta.content || "";
+                  reasoning += delta.reasoning_content || "";
+                  write(chunk(delta));
+                }
+                const u = finalUsage(usage, text, reasoning);
+                if (u) write({ ...idInfo, object: "chat.completion.chunk", choices: [], usage: u });
+                write(chunk({}, "stop"));
+                controller.enqueue(enc.encode("data: [DONE]\n\n"));
+                controller.close();
+              } catch (e) {
+                try { controller.enqueue(enc.encode("data: " + JSON.stringify({ error: { message: e?.message || "转发失败", type: "upstream_error" } }) + "\n\n")); } catch {}
+                controller.close();
+              }
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", "x-accel-buffering": "no" },
+          });
+        }
+        // 非流式：聚合后一次返回
+        let text = "", reasoning = "", size = 0, usage = null;
+        for await (const delta of services.chat(body, { signal, requestId: idInfo.id })) {
+          if (delta.usage) { usage = { ...delta.usage }; continue; }
+          size += (delta.content || delta.reasoning_content || "").length;
+          if (size > 16 * 1024 * 1024) throw new Error("输出超过网关大小限制。");
+          text += delta.content || "";
+          reasoning += delta.reasoning_content || "";
+        }
+        if (!size) return failResponse(502, "豆包工作未返回文本。", "upstream_empty_response");
+        return new Response(
+          JSON.stringify({ ...idInfo, object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: text, ...(reasoning ? { reasoning_content: reasoning } : {}) }, finish_reason: "stop" }], ...(finalUsage(usage, text, reasoning) ? { usage: finalUsage(usage, text, reasoning) } : {}) }),
+          { status: 200, headers: { "content-type": "application/json; charset=utf-8" } }
+        );
+      } catch (e) {
+        return failResponse(e?.status || 502, e?.message || "转发失败。", e?.type || "upstream_error");
+      }
+    }
+
+    // 其他探测（usage/health 等）一律 404，避免宿主误判
+    return failResponse(404, "未找到接口。", "not_found");
+  };
+}
+
+// ── 插件主体 ──────────────────────────────────────────────────────────────
+/**
+ * 单个命名异步插件函数（与 ZfrMagpiePlugin / WorkBuddyTasksPlugin 同形）。
+ * 入口模块只导出本函数与 default，其余辅助不导出——宿主会把入口每个导出函数当独立插件调。
+ *
+ * @param {{client?: any, magpie?: {option: Function}}} [input]
+ * @param {object} [options] plugins.json 里这一项的 options（modelPort/panelPort/dataDir/bootstrapKey）
+ */
+export const DoubaoEggPlugin = async (input = {}, options = {}) => {
+  const log = (level, message) => {
+    try { input?.client?.app?.log?.({ body: { service: PROVIDER_ID, level, message } }); } catch { /* 忽略 */ }
+  };
+  const option = (key, fallback) => {
+    // 宿主 optionValue() 只认 auth.options 里声明过的**布尔**键，
+    // 而 dataDir/panelPort 是字符串/数字，永远不会从那里出来。
+    // 真正的来源是 plugins.json 的 options（作为插件第二参传入）。
+    const fromPlugins = options?.[key];
+    if (fromPlugins !== undefined && fromPlugins !== null && fromPlugins !== "") return fromPlugins;
+    try {
+      const v = input?.magpie?.option?.(PROVIDER_ID, key);
+      if (v !== undefined && v !== null && v !== "") return v;
+    } catch { /* 宿主未提供 option() 时走第二参 */ }
+    return fallback;
+  };
+
+  return {
+    // ① config：mutate cfg.provider[id]
+    config: async (cfg) => {
+      // 面板随宿主加载即启动：宿主对每个插件都会调用 config，而 auth.loader
+      // 仅在有请求进来时才调用。放在这里，才真正由 magpie 托管面板生命周期。
+      // 失败不阻断 config（宿主会吞掉异常，但明确记一条日志更利于排查）。
+      try {
+        const pp = Number(option("panelPort", options.panelPort ?? DEFAULT_PANEL_PORT));
+        const dd = option("dataDir", options.dataDir ?? "");
+        const gw = await ensureGateway({ ...options, panelPort: pp, dataDir: dd });
+        log("info", `doubaoegg panel up on load: panel=${gw.panelPort} data=${dd || "(私有默认)"}`);
+      } catch (e) {
+        log("error", `doubaoegg panel failed to start on load: ${e?.message ?? e}`);
+      }
+      cfg.provider ??= {};
+      const was = cfg.provider[PROVIDER_ID] ?? {};
+      cfg.provider[PROVIDER_ID] = {
+        name: "Doubao Work Egg",
+        npm: NPM,
+        // api 仅作宿主显示/探测用占位——真实转发由 auth.loader 的 fetch 进程内完成，
+        // 统一走 Magpie 自己的网关，不再暴露本机 43861 模型端口。【对齐 zfr plugin.mjs:92】
+        api: "https://doubaoegg.local/v1",
+        ...was,
+        // 把 plugins.json 的 options 原样回写，宿主才能用 optionValue() 取到。
+        // 之前漏了这一步，dataDir/panelPort 在宿主侧永远取不到。
+        options: { ...(was.options ?? {}), ...(options ?? {}) },
+        models: { ...modelsAsConfig(), ...(was.models ?? {}) },
+      };
+    },
+
+    // ② provider：模型清单（api.url 均为真实 chat 端点）
+    provider: {
+      id: PROVIDER_ID,
+      async models(provider) {
+        return provider?.models ?? modelsAsConfig();
+      },
+    },
+
+    // ③ auth：无需用户填 Key。宿主加供应商即触发 loader → 网关自启。
+    auth: {
+      provider: PROVIDER_ID,
+      methods: [
+        {
+          type: "api",
+          label: "豆包 Egg（读取面板账号）",
+          // 宿主只在 type=api 且 keyless=true 且 authorize 是函数时才不显示 Key 输入框。
+          // 三者缺一，UI 就会弹出那个填了也没用的输入框。
+          keyless: true,
+          authorize: async () => ({ key: "public" }),
+          placeholder: "无需填写",
+          prompts: [],
+        },
+      ],
+      async loader(_getAuth) {
+        const pp = Number(option("panelPort", options.panelPort ?? DEFAULT_PANEL_PORT));
+        const dataDir = option("dataDir", options.dataDir ?? "");
+        // 只起面板（签到/积分/账号可视）；模型转发交给下面 fetch 进程内完成。
+        const gw = await ensureGateway({ ...options, panelPort: pp, dataDir });
+        log("info", `doubaoegg panel up: panel=${gw.panelPort} data=${dataDir || "(私有默认)"}（模型转发走 Magpie 网关，不开模型端口）`);
+        return {
+          // 占位 baseURL：宿主只用来标识 provider，真实转发由 fetch 内联 services 完成。
+          baseURL: "https://doubaoegg.local/v1",
+          apiKey: "public",
+          // 传入一个"取即时 services"的闭包：每次调用都拿当前网关实例，重启用也跟得上。
+          fetch: makeLoaderFetch(() => gateway?.services ?? gw.services),
+        };
+      },
+      // 额度：宿主通过 auth.usage(getAuth, provider) 取这里的数据，
+      // 面板卡片上那行「暂无额度数据」就是它没实现时的默认文案。
+      // 返回结构按 magpie 的 usage 约定：plan / balance（字符串）/ windows（百分比）。
+      async usage(_getAuth, provider) {
+        const gw = gateway;
+        const svc = gw?.services;
+        if (!svc) return { error: "面板未就绪" };
+        // 宿主按账号键逐个调用本钩子：先用 getAuth() 拿到当前账号的 uid，
+        // 再精确取该号；旧实现总取第一个 ready 号，导致五个号都显示同一个别名。
+        let auth = null;
+        try { auth = await _getAuth(); } catch { /* 取不到就退回首个 ready 号 */ }
+        const uid = auth && (auth.uid || auth.accountId);
+        const rows = svc.snapshot()?.accounts ?? [];
+        const live = rows.filter((a) => a.state === "ready" && Array.isArray(a.quota) && a.quota.length);
+        const pickOne = (uid && rows.find((a) => String(a.id) === String(uid))) || live[0] || rows.find((a) => a.state === "ready");
+        if (!pickOne) return { error: "无可用账号" };
+        try { await svc.quota(pickOne.id); } catch { /* 拉不到就用手上已有的 */ }
+        const acc = (svc.snapshot()?.accounts ?? []).find((a) => a.id === pickOne.id) ?? pickOne;
+        const windows = (acc.quota ?? []).map((q) => ({
+          name: q.label || "额度",
+          display: q.view || undefined,
+        }));
+        return {
+          plan: acc.plan || undefined,
+          user: acc.name || undefined,
+          balance: windows.length ? windows.map((w) => w.display).filter(Boolean).join(" · ") : undefined,
+          windows: windows.length ? windows : undefined,
+          error: windows.length ? undefined : "该账号暂无额度数据",
+        };
+      },
+      // 宿主若调用则优雅收网关；不调用也无妨，hookExit 已兜底
+      async unload() { await stopGateway(); },
+    },
+  };
+};
+
+export default DoubaoEggPlugin;

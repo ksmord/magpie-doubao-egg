@@ -1,0 +1,113 @@
+# CHANGELOG
+
+## 0.1.2
+
+库目录漂移修复、浏览器复用、上游 token 记账接入。
+
+### 修复
+- **dataDir 非字符串值导致库目录分叉（P1）**：`plugins.json` 里 `"dataDir": false` 被 `String(false)` 变成字面路径 `false`，库落到 `~/.config/magpie/false` 而 `PROVIDER_ID` 默认是 `doubaoegg`，两份 vault 长期并存。`resolveDataDir()` 现在拒绝非字符串与 `true/false/on/off/null/undefined` 类伪路径，一律回落到私有默认目录。
+- **每个请求固定白睡 11 秒（P2）**：`ChatBrowser.chat()` 的 `finally` 里无条件 `close()`，导致每次请求都要重付 `ensure()` 的 6 秒冷启 + 5 秒硬等导航。改为 `release()` 只打掉页面内任务面，实例按 `idleMs=120000` 空闲回收。
+- **并发请求互相打断（P2b/P2c）**：`window.__dwChat` 单槽导致复用后串台，改为按请求 `slot` 分槽；`this.queue` 原先只串建流阶段，流本体在锁外跑，第二个请求的 `Page.navigate` 会打断第一个的页面内 `fetch`，改为锁覆盖整条流生命周期（`gate` 在 stream end/cancel/error 时解锁）。
+- **usage 恒为 0（P3）**：上游 SSE 没有 `token`/`usage` 字段，但 `STREAM_CHUNK` 的 `patch_object=50` 带 `ext.context_window_usage`（JSON 字符串 `{system_prompt,messages,skills,tools,total_window_size}`）。新增 `parseContextUsage()` 解出并映射为 `prompt_tokens`，`services.chat` 透传 `usage`，`loaderFetch` 与 `model-api` 双路径落进响应体。`completion_tokens` 由字符估算并标 `estimated`，不冒充实测。
+
+### 实测数据（2026-12-11）
+- 上游原始帧：`{"system_prompt":6257,"messages":12060,"skills":0,"tools":20808,"total_window_size":256000}` → `prompt_tokens=39125`。
+- 网关回包：非流式 `prompt_tokens=40979`、`completion_tokens=2`；流式末帧 `prompt_tokens=40630`、`completion_tokens=1`。
+- 并发三路：`1/2/3` 各自正确，无串台，总耗时 34245 ms（串行排队）。
+- 空闲回收：130 秒后 chromium 主进程清零、`dw-chat-*` 临时目录自动删除。
+- 单测：`79/79 pass`（新增 `test/usage-context-window.test.mjs` 4 条）。
+
+---
+
+## 0.1.1
+
+自动复查收敛为一次；失败即标账号异常，改为手动接管。
+
+### 变更
+- `RECHECK_LIMIT=1`：`services.tick()` 只在 `tried.rechecks < 1` 时自动复查，pending 满 `RECHECK_MS=3` 分钟才触发一次，此后停手。
+- `scheduler.attempted[id].rechecks` 按自然日累计并跨重启保留，手动重试时清零重计，避免与自动额度互相污染。
+- 复查计数口径修正：本次复查本身计入上限（`used = old.rechecks + 1`），旧写法用复查前值，实际要两轮才收敛。
+- `abnormal` 状态：复查后仍未确认即收敛；`statusNames` 增 `abnormal:'账号异常'`，面板按钮在该状态下显示「手动重试」并带说明。
+- `manualRetry`：`abnormal` 下 `trigger==='manual'` 允许重新真实领取一次，失败继续保持 `abnormal`，不再无限自动重试。
+- `snapshot()` 暴露 `rechecks`，面板可读当日已用复查次数。
+
+### 测试
+- 新增 `test/checkin-recheck.test.mjs`（5 条）：恰好一次复查、异常后调度器停手、跨重启保留、手动重试再领一次、落账即 `done` 后不再动作。全量 `npm test` 72/72 通过。
+
+## 0.1.0
+
+手机版真签到落地：从协议签到切到无头 Chromium 点 DOM，并把幂等语义补进浏览器路径。
+
+### 新增
+- `native/checkin-browser.mjs`：无头 Chromium 真签到（`SamanthaDoubao/2.33.3` UA → 活动页 → 点 `[data-reward-code="daily_signin"] button` → 读 `data.checked_in`）。
+- `chromeBin` 注入：`launcher.mjs` / `src/plugin.mjs` / `native/gateway.mjs` 全链路透传；缺 chromium 时 `status:'unavailable'`，不影响转发与额度查询。
+- `decideCardAction(state, queryOnly)`：卡片状态 → 是否点击的纯函数，覆盖「复查绝不重复领取」。
+- `test/checkin-browser.test.mjs`：5 条契约测试（复查不点、卡片状态映射、cookie 解析边界）。
+
+### 修复（P0，会导致重复领取或状态丢失）
+- **P0-1 浏览器路径绕过幂等预约**：`services.checkin()` 把 `queryOnly`/`reserve` 传给 `browserCheckin`，但后者原先完全忽略 → 复查也点按钮、同一天可能二次领取。现在：`queryOnly` 看到「立即签到」直接返回 `pending` 不点；真实领取前先 `await reserve()` 持久预约，`reserve` 抛错就不点。
+- **P0-2 签到状态被吞成 unknown**：浏览器路径返回 `failed`/`auth`/`unavailable`/`error`，但 `services.checkin()` 白名单只认 5 个值 → 全部塌缩成 `unknown`。白名单与文案表已补齐，面板 `statusNames` 同步新增「需重新登录 / 缺 chromium」。
+- **P0-3 XHR 回执漏抓**：探针只 hook `window.fetch`，活动页走 XHR 时点击成功也判 `pending`。现在 `Page.addScriptToEvaluateOnNewDocument` 在页面脚本前注入（含 XHR hook），并以 CDP `Network.responseReceived` + `getResponseBody` 兜底。
+
+### 变更
+- `services.checkin()` 不再要求 `client.checkin`（协议签到）：只要传了 `checkinImpl` 或生产用浏览器路径即可工作；`capabilities.checkin` 相应放宽。
+- `parseCookies()` 丢弃空名/含分隔符的 cookie 片段（CDP `Network.setCookie` 会拒绝空名）。
+- 测试 `test/native-scheduler.test.mjs` 改用 `checkinImpl` 注入驱动预约语义（原实现断言已与浏览器路径脱节）。
+
+---
+
+## 0.0.1
+
+审计后修复（3 个 P0 + 2 个 P1）。
+
+### 修复（P0，宿主集成必坏）
+- **P0-1 模型端点死值**：`modelEntry.api.url` 原为占位 `http://127.0.0.1/models`，宿主按此发聊天会丢 `/v1` → 实测 HTTP 404。改为真实完整端点 `http://127.0.0.1:<modelPort>/v1/chat/completions`，并在网关起好后回填真实端口。
+- **P0-2 面板页塞进沙箱卡必白屏**：`magpie.page.file` 原指向完整面板 `public/index.html`（绝对路径资源 + 真网络请求），在 magpie 沙箱页（`connect-src 'none'`、禁内联、需 `_magpie/bridge.js` 握手）里必白屏且 10 秒被判「已停止工作」。改为新增 `page/` 沙箱入口卡：零网络请求、加载 `_magpie/bridge.js`、显示本机面板地址供手动打开；完整面板仍由内嵌 panelServer 在独立端口提供。
+- **P0-3 默认 dataDir 落 /sdcard 致二次启动失败**：Android FUSE 上 `chmod` 无效、文件 mode 恒 `0660/0777`，`store.mjs` 每次打开都 `assertPrivate` 校验 `mode&0o077` → 实测 `/sdcard` 二次启动失败「原生存储文件读取异常」。改为默认落应用私有目录（`os.homedir()/.config/magpie/doubaoegg`），并在 `resolveDataDir` 中**显式拒绝 `/sdcard` 与 `/storage/emulated`**。
+
+### 变更（P1，对齐 magpie 权威契约）
+- **P1-1 `auth.methods` 形状对齐 zfr 范例**：`label`/`placeholder` 由嵌套对象改为**字符串**（`placeholder` 在 method 顶层），`prompts[].message` 改为**字符串**。
+- **P1-4 网关泄漏防护**：`magpie` 不保证调用 `auth.unload`，新增 `process.once('exit'|'SIGTERM'|'SIGINT')` 兜底收网关，避免端口悬挂。
+
+### 新增
+- `test/integration-plugin.mjs`：真起网关、验二次启动、验 `api.url` 真实端点、验 `dataDir=/sdcard` 被拒、验聊天路由存在（13 断言）。
+- `page/`（`index.html` / `app.js` / `style.css` / `logo.svg`）：magpie 沙箱入口卡。
+
+### 验证
+- 单元+集成：`62/62 pass`
+- 集成专项：`13/13 pass`
+- 冒烟：`15/15 pass`
+
+---
+
+## 0.1.0
+
+首个 Magpie 插件版本，由 `doubao-work-gateway` v0.4.0 改造。
+
+### 新增
+- Magpie 供应商插件形态：`index.mjs` 入口 + `src/plugin.mjs` 钩子主体
+- `config(cfg)` 钩子：mutate `cfg.provider.doubaoegg`，注入 provider 与模型清单
+- `provider.models()` 钩子：静态基线 + 启动后以网关 `/v1/models` 实时覆盖
+- `auth.methods` 钩子：`[{type:'api', label, hints, prompts}]`
+- `auth.loader()` 钩子：进程内启动内嵌网关，返回 `{baseURL, apiKey, fetch}`
+- `auth.unload()` 钩子：卸载时收掉内嵌网关
+- `magpie.page`：`public/index.html` 面板入口
+- `registry-entry.json`、`assets/icon.svg`
+- `test/smoke-plugin.test.mjs`：端到端冒烟（真起网关、真发请求、验 401/403/SSE 剥离）
+- `scripts/migrate-keys.mjs`：旧 `sk-dw-` Key 迁移脚本
+
+### 变更
+- 包名 `doubao-work-gateway` → `magpie-doubao-egg`
+- provider id `doubaowork` → `doubaoegg`
+- Key 前缀 `sk-dw-` → `sk-de-`
+- 反代请求头 `x-doubao-proxy-token` → `x-doubao-egg-token`
+
+### 修复
+- `auth.loader` 的 `apiKey` 改为读取网关内置默认 Key（`services.keys.defaultKey()`），
+  而非硬编码占位值——后者会被网关 `Bearer` 校验判 401
+- `loader.fetch` 剥离 `origin` 与 `sec-fetch-site` 请求头——网关对带这两个头的请求直接 403
+- `native/services.mjs` 账号备份校验同时接受 `doubaoegg` 与 `doubaowork`，保证旧备份可迁移
+
+### 保持不变（数据兼容红线）
+- `native/store.mjs` 的 `FORMAT='doubao-work-vault/v1'`：AES-GCM 的 AAD 绑定值，改动会导致旧密文无法解密
+- `native/migration.mjs` 读旧 OpenCode 库时仍按 `provider='doubaowork'` 匹配历史数据
