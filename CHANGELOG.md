@@ -2,20 +2,21 @@
 
 ## 0.1.2
 
-库目录漂移修复、浏览器复用、上游 token 记账接入。
+库目录漂移修复、浏览器复用、上游 token 记账接入、孤儿 chromium 清扫。
 
 ### 修复
 - **dataDir 非字符串值导致库目录分叉（P1）**：`plugins.json` 里 `"dataDir": false` 被 `String(false)` 变成字面路径 `false`，库落到 `~/.config/magpie/false` 而 `PROVIDER_ID` 默认是 `doubaoegg`，两份 vault 长期并存。`resolveDataDir()` 现在拒绝非字符串与 `true/false/on/off/null/undefined` 类伪路径，一律回落到私有默认目录。
 - **每个请求固定白睡 11 秒（P2）**：`ChatBrowser.chat()` 的 `finally` 里无条件 `close()`，导致每次请求都要重付 `ensure()` 的 6 秒冷启 + 5 秒硬等导航。改为 `release()` 只打掉页面内任务面，实例按 `idleMs=120000` 空闲回收。
 - **并发请求互相打断（P2b/P2c）**：`window.__dwChat` 单槽导致复用后串台，改为按请求 `slot` 分槽；`this.queue` 原先只串建流阶段，流本体在锁外跑，第二个请求的 `Page.navigate` 会打断第一个的页面内 `fetch`，改为锁覆盖整条流生命周期（`gate` 在 stream end/cancel/error 时解锁）。
 - **usage 恒为 0（P3）**：上游 SSE 没有 `token`/`usage` 字段，但 `STREAM_CHUNK` 的 `patch_object=50` 带 `ext.context_window_usage`（JSON 字符串 `{system_prompt,messages,skills,tools,total_window_size}`）。新增 `parseContextUsage()` 解出并映射为 `prompt_tokens`，`services.chat` 透传 `usage`，`loaderFetch` 与 `model-api` 双路径落进响应体。`completion_tokens` 由字符估算并标 `estimated`，不冒充实测。
+- **孤儿 chromium 与 profile 残留（P4）**：宿主被 `SIGKILL` 时 `hookExit` 不触发，detached chromium 被 reparent 到 pid 1，`dw-chat-*` 临时目录留在 `/data/data/com.termux/files/usr/tmp`。新增 `native/orphan-sweep.mjs`：只识别 `--user-data-dir` 落在 `tmpdir()/dw-chat-` 下且 `ppid===1` 的主进程，SIGKILL 后连 profile 目录一起删；活着的实例由各自 `ChatBrowser` 管，不误杀。`ensureGateway()` 起网关前扫一次。
 
 ### 实测数据（2026-12-11）
 - 上游原始帧：`{"system_prompt":6257,"messages":12060,"skills":0,"tools":20808,"total_window_size":256000}` → `prompt_tokens=39125`。
 - 网关回包：非流式 `prompt_tokens=40979`、`completion_tokens=2`；流式末帧 `prompt_tokens=40630`、`completion_tokens=1`。
 - 并发三路：`1/2/3` 各自正确，无串台，总耗时 34245 ms（串行排队）。
 - 空闲回收：130 秒后 chromium 主进程清零、`dw-chat-*` 临时目录自动删除。
-- 单测：`79/79 pass`（新增 `test/usage-context-window.test.mjs` 4 条）。
+- 单测：`83/83 pass`（新增 `test/usage-context-window.test.mjs`、`test/orphan-sweep.test.mjs` 共 8 条）。
 
 ---
 

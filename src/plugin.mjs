@@ -22,6 +22,7 @@
 
 import { startNative } from "../native/gateway.mjs";
 import { findChromium } from "../native/checkin-browser.mjs";
+import { sweepOrphanChromium } from "../native/orphan-sweep.mjs";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
@@ -129,6 +130,15 @@ async function ensureGateway(options = {}) {
     const panelPort = Number(options.panelPort) || DEFAULT_PANEL_PORT;
     const dataDir = resolveDataDir(options.dataDir);
     hookExit();
+    // P4 [2026-12-11 实测]：宿主被 SIGKILL 时来不及 close()，detached chromium
+    // 会被 reparent 到 pid 1，dw-chat-* 目录也留下。这里只清孤儿（ppid=1），
+    // 活着的实例由各自 ChatBrowser 管，不误杀。
+    try {
+      const swept = sweepOrphanChromium();
+      if (swept.length) log("info", `doubaoegg swept ${swept.length} orphan chromium`);
+    } catch (e) {
+      log("warn", `doubaoegg orphan sweep failed: ${e?.message ?? e}`);
+    }
     let lastErr;
     for (let i = 0; i < 16; i++) {
       const pp = panelPort + i;
