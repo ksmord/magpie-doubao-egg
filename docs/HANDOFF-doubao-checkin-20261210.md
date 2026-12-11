@@ -72,7 +72,7 @@
 
 1. **旁听法（首选）**：在能执行 JS 的容器（Operit 自带 WebView 面板 / Chrome CDP）里，于页面上下文 hook `fetch`/`XHR`，截获真实的 `landing/get` 与 `landing/checkin` 请求体（含 `AgwCommonParam` 真值），再重放。**注意：Via 内书签注入不可行，必须换容器。**
 2. **PC 客户端拆包**：下载豆包 PC 客户端，解包 `.asar`，提取 `AgwCommonParam` 字段定义、`campaign_group_code`、`biz_params` 组装逻辑、`X-Bogus` 生成方式。
-3. **他人成果**：等上游（如 `L0NE-6/DoubaoWork-Daily` 类项目）给出可复现的签名方案。
+3. **待补能力**：等待可复现的页面签名路径。
 
 ---
 

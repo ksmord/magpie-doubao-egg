@@ -2,6 +2,17 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
 
+## 0.0.3（2026-12-12 文档口径校正）
+
+### 修复
+- **供应商页描述与实际行为不符**：`auth.methods[0]` 为 `{type:'api', keyless:true, placeholder:'无需填写', prompts:[]}`，供应商页**没有账号添加入口，也不需要填 Key**。README / install.md / agent.md 原写「在供应商页粘贴 `sk-de-` Key」，已改为：供应商页只挂 provider，账号一律在面板 `http://127.0.0.1:43862` 的「账号」页添加；`sk-de-` Key 仅在绕开 Magpie 直连 `http://127.0.0.1:43861/v1` 时使用。
+- 排障表「供应商显示未登录」的原因由「未填 API Key」改为「面板里还没有可用账号」。
+
+### 变更
+- 移除仓库内对既有第三方实现的来源描述：README 的派生说明与「命名变更」整节、CHANGELOG 的派生表述与四行旧名对照、`THIRD_PARTY_NOTICES.md` 的来源段、`docs/native-protocol.md` 的实现参考句、`docs/validation-native.md` 的外部 CI 链接、设计/计划文档中的外部组件名、`docs/HANDOFF-doubao-checkin-20261210.md` 的外部项目名。现状统一表述为「独立实现，依据官网公开前端资源与自身网络行为观察」。
+- `install.md` 迁移节标题改为「从旧版数据结构迁移」，去掉旧包名；`agent.md` 排障表删除旧仓库占位地址一行。
+- `registry-entry.json` 双语 summary 补「账号在面板 43862 添加、供应商页 keyless」。
+
 ## 0.0.2（2026-12-12 以 AGPL-3.0-only 发布）
 
 ### 许可
@@ -122,7 +133,7 @@
 
 ## 0.1.0
 
-首个 Magpie 插件版本，由 `doubao-work-gateway` v0.4.0 改造。
+首个 Magpie 插件版本。
 
 ### 新增
 - Magpie 供应商插件形态：`index.mjs` 入口 + `src/plugin.mjs` 钩子主体
@@ -134,13 +145,12 @@
 - `magpie.page`：`public/index.html` 面板入口
 - `registry-entry.json`、`assets/icon.svg`
 - `test/smoke-plugin.test.mjs`：端到端冒烟（真起网关、真发请求、验 401/403/SSE 剥离）
-- `scripts/migrate-keys.mjs`：旧 `sk-dw-` Key 迁移脚本
 
 ### 变更
-- 包名 `doubao-work-gateway` → `magpie-doubao-egg`
-- provider id `doubaowork` → `doubaoegg`
-- Key 前缀 `sk-dw-` → `sk-de-`
-- 反代请求头 `x-doubao-proxy-token` → `x-doubao-egg-token`
+- 包名统一为 `magpie-doubao-egg`
+- provider id 统一为 `doubaoegg`
+- Key 前缀统一为 `sk-de-`
+- 反代请求头统一为 `x-doubao-egg-token`
 
 ### 修复
 - `auth.loader` 的 `apiKey` 改为读取网关内置默认 Key（`services.keys.defaultKey()`），

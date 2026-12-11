@@ -18,15 +18,15 @@ magpie plugin add /storage/emulated/0/M/magpie-doubao-egg
 
 ## 二、首次使用
 
-1. 打开插件面板（Magpie 侧栏「豆包 Egg」），进入「账号」页扫码登录豆包工作账号
-2. 进入「密钥」页，签发一把 `sk-de-` 开头的 API Key
-3. 回到 Magpie 供应商页，添加 **Doubao Work Egg**，粘贴这把 Key
+1. 在 Magpie 供应商列表添加 **Doubao Work Egg**。供应商页只挂 provider，**没有账号添加入口，也不需要填 Key**（`auth.methods` 为 `keyless`）。
+2. 打开插件面板 **`http://127.0.0.1:43862`**（或 Magpie 侧栏「豆包 Egg」），在「账号」页添加账号：浏览器登录、粘贴 Cookie，或导入 `doubao-accounts-*.json`。
+3. 账号加好后回到 Magpie 正常调用；只有绕开 Magpie 直连 `http://127.0.0.1:43861/v1` 时，才在面板「密钥」页签一把 `sk-de-` Key 放进 `Authorization`。
 
-## 三、从旧版 doubao-work-gateway 迁移
+## 三、从旧版数据结构迁移
 
-### 3.1 Key 迁移
+### 3.1 旧 Key 前缀
 
-旧版签发的 Key 是 `sk-dw-` 前缀。运行迁移脚本把库内 Key 前缀换成 `sk-de-`：
+旧库里若残留 `/path/to/old/data` 下的 `sk-dw-` 前缀 Key，运行迁移脚本改成 `sk-de-`：
 
 ```sh
 node scripts/migrate-keys.mjs --data-dir "/path/to/old/data" --dry-run
@@ -49,7 +49,7 @@ node scripts/migrate-keys.mjs --data-dir "/path/to/old/data"
 
 ### 3.3 云端反代
 
-旧版用 `x-doubao-proxy-token` 头做反代鉴权，新版改为 `x-doubao-egg-token`。
+外部反代鉴权头为 `x-doubao-egg-token`。
 若你配了外部反代，需同步改这个请求头名。
 
 ## 四、验证
@@ -66,8 +66,8 @@ node test/smoke-plugin.test.mjs
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
-| 供应商显示「未登录」 | 未填 API Key | 面板「密钥」页签发后填入 |
+| 供应商显示「未登录」 | 面板里还没有可用账号 | 打开 `http://127.0.0.1:43862` 的「账号」页添加账号 |
 | 请求 401 `invalid_api_key` | Key 不是本网关签发的 | 用面板重新签发 `sk-de-` Key |
 | 请求 403 | 请求带了 `origin` 头 | 走插件 `loader.fetch` 会自动剥离；直连网关需自行去掉 |
 | 端口被占 | 43861/43862 冲突 | 插件自动 +1 探测，也可在 options 里改 `modelPort`/`panelPort` |
-| 旧 Key 失效 | 前缀已从 `sk-dw-` 改为 `sk-de-` | 跑 `scripts/migrate-keys.mjs` |
+| 旧 Key 失效 | 前缀已改为 `sk-de-` | 跑 `scripts/migrate-keys.mjs` |

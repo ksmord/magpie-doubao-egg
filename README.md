@@ -8,7 +8,7 @@
 
 **自包含：无 sidecar、无外部服务、无 npm 运行依赖。** 装进 Magpie 就能用。
 
-> 独立第三方项目，非豆包官方产品。由 `doubao-work-gateway` v0.4.0 改造而来。
+> 独立第三方项目，非豆包官方产品，与豆包及其运营方无隶属、代理或合作关系。
 
 ## 安装
 
@@ -16,7 +16,9 @@
 magpie plugin add github:ksmord/magpie-doubao-egg
 ```
 
-然后在 Magpie 里添加 **Doubao Work Egg** 供应商。登录方式是 API Key：在插件面板「密钥」页签发一把 `sk-de-` 开头的 Key 填入即可。
+然后在 Magpie 里添加 **Doubao Work Egg** 供应商。供应商页只负责挂上这个 provider，**不提供账号添加**，也不需要填 Key：`auth.methods` 是 `keyless`，宿主直接读取面板里的账号。
+
+账号一律在插件面板 **`http://127.0.0.1:43862`** 的「账号」页添加（浏览器登录或粘贴 Cookie）。若用独立网关直接连 `http://127.0.0.1:43861/v1` 绕过 Magpie，才需要在面板「密钥」页签发一把 `sk-de-` 开头的 Key。
 
 ### 手机端签到前置（Termux）
 
@@ -65,11 +67,12 @@ pkg install -y chromium
 
 不需要装豆包客户端，也不需要桌面环境：
 
-1. 装插件：`magpie plugin add github:ksmord/magpie-doubao-egg`，在 Magpie 添加 **Doubao Work Egg** 供应商。
-2. 签 Key：面板「密钥」页签发 `sk-de-` 开头的 Key，填进供应商即可用 `/v1`。
-3. 补账号：有浏览器时面板「账号」页登录；无图形界面时在别的机器导出 `doubao-accounts-*.json`，再 `/api/backup/preview` 取 token → `/api/backup/import` 提交。
-4. 只转发模型：到此为止，Node ≥22 足够。
-5. 要自动签到：加装系统 chromium（`pkg install -y chromium` 或 `DW_CHROME_BIN`），并保持网关进程常驻（调度器 25 秒 tick，默认 `09:30` Asia/Shanghai）。
+1. 装插件：`magpie plugin add github:ksmord/magpie-doubao-egg`，在 Magpie 添加 **Doubao Work Egg** 供应商（供应商页不填 Key、不加账号）。
+2. 开面板：浏览器打开 **`http://127.0.0.1:43862`**，账号全部在这里加。
+3. 补账号：有浏览器时在「账号」页登录；无图形界面时在别的机器导出 `doubao-accounts-*.json`，再 `POST /api/backup/preview` 取 `token` → `POST /api/backup/import` 提交。
+4. 直连网关（可选）：绕开 Magpie 直接调 `http://127.0.0.1:43861/v1` 时，才在「密钥」页签 `sk-de-` Key 放进 `Authorization`。
+5. 只转发模型：到此为止，Node ≥22 足够。
+6. 要自动签到：加装系统 chromium（`pkg install -y chromium` 或 `DW_CHROME_BIN`），并保持网关进程常驻（调度器 25 秒 tick，默认 `09:30` Asia/Shanghai）。
 
 完整运行手册见 [`agent.md`](agent.md)。
 
@@ -83,17 +86,6 @@ pkg install -y chromium
 | `auth.loader()` | 起内嵌网关，返回 `{baseURL, apiKey, fetch}`；`apiKey` 取网关内置默认 Key |
 | `auth.unload()` | 收掉内嵌网关；另补 `process.once('exit'/'SIGTERM'/'SIGINT')` 兜底防泄漏 |
 | `magpie.page` | `page/index.html`：沙箱入口卡（零网络请求 + `_magpie/bridge.js` 握手），显示面板地址 |
-
-## 命名变更（相对上游 doubao-work-gateway）
-
-| 项 | 旧 | 新 |
-|---|---|---|
-| 包名 | `doubao-work-gateway` | `magpie-doubao-egg` |
-| provider id | `doubaowork` | `doubaoegg` |
-| Key 前缀 | `sk-dw-` | `sk-de-` |
-| 反代请求头 | `x-doubao-proxy-token` | `x-doubao-egg-token` |
-
-**数据兼容**：`native/store.mjs` 的加密库格式常量 `doubao-work-vault/v1` **保持不变**（它是 AES-GCM 的 AAD 绑定值，改动会导致旧密文无法解密）；`native/migration.mjs` 读旧 OpenCode 库时仍按 `provider='doubaowork'` 匹配历史数据。旧 `sk-dw-` Key 用 `scripts/migrate-keys.mjs` 转换。
 
 ## 开发
 

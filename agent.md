@@ -141,7 +141,9 @@ magpie plugin add github:ksmord/magpie-doubao-egg
 magpie plugin add /storage/emulated/0/M/magpie-doubao-egg
 ```
 
-安装后，在 Magpie 供应商列表添加 **Doubao Work Egg**。登录方式为 API Key：在插件面板「密钥」页签发 `sk-de-` 开头的 Key，填入供应商配置。
+安装后，在 Magpie 供应商列表添加 **Doubao Work Egg**。供应商页只挂 provider，不提供账号添加，也不需要填写 Key：`auth.methods` 为 `keyless`，宿主直接读取面板账号。
+
+账号一律在面板 `http://127.0.0.1:43862`「账号」页添加（浏览器登录 / 粘贴 Cookie / 导入 `doubao-accounts-*.json`）。仅当绕开 Magpie 直连 `http://127.0.0.1:43861/v1` 时，才在面板「密钥」页签发 `sk-de-` Key 放进 `Authorization`。
 
 ### 3.2 数据目录
 
@@ -555,7 +557,6 @@ curl -s http://127.0.0.1:43862/api/snapshot -H 'X-Doubao-Panel: 1' | head -c 500
 | 签到 `pending` 后转 `abnormal` | 3 分钟复查一次仍未落账 | 面板手动重试；确认账号是否需要验证码 |
 | 面板 403「只接受受信任的面板入口」 | `Host` / `Origin` / `X-Doubao-Egg-Token` 不匹配 | 按反代配置逐项对齐，Host 和 Origin 大小写敏感 |
 | `docs/HANDOFF-doubao-checkin-20261210.md` 标注 `PAUSED` | 该档为 2026-12-10 交接快照；当前代码已实现浏览器签到 | 以当前代码与本文件为准，或更新交接档状态 |
-| 仓库地址已统一为 `ksmord/magpie-doubao-egg` | 发布前原为占位账号 `245678000000` | 无需处理；如需迁移，改 `package.json.repository` 与 `registry-entry.json.icon` |
 | `npm start` / `npm stop` / `npm run doctor` | 已补齐对应 npm 脚本 | 仍可直接用 `node launcher.mjs <action>` |
 
 ## 13. 安全边界

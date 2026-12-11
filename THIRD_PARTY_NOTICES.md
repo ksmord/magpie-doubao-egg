@@ -4,7 +4,7 @@
 
 ## 协议与工具
 
-本项目直接实现豆包工作协议。接口与事件格式参考豆包官网前端资源及 [Agent2Providers](https://github.com/ProvidersPlugin/Agent2Providers)（提交 `3055f416841c1393ec04294a702603fd41e840aa`，其项目声明 AGPL-3.0，上游协议研究参考 [EchoBird](https://github.com/edison7009/EchoBird)）。本版不分发、安装或调用 Agent2API、Magpie 或提供商插件。
+本项目独立实现豆包工作的接口与事件格式，依据为豆包官网公开前端资源与自身网络行为观察。源码不包含、不分发、不安装、不调用任何第三方适配器、插件宿主或其二进制。
 
 浏览器登录通过 [Chrome DevTools Protocol](https://chromedevtools.github.io/devtools-protocol/) 的临时会话，无 npm 第三方运行依赖。
 

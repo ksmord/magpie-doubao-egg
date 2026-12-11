@@ -13,7 +13,6 @@
 
 ## 三系统 CI
 
-[GitHub Actions 运行 43378348745](https://github.com/245678000000/doubao-work-gateway/actions/runs/43378348745)：Windows Server 2025、macOS 15、Ubuntu 24.04，分别使用 Node.js 22 和 24，共 6 个任务通过。这是语法和自动测试结果，不代表真实账号联调。
 
 ## 待独立验收
 

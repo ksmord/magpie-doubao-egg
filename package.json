@@ -1,6 +1,6 @@
 {
   "name": "magpie-doubao-egg",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "豆包工作（Doubao Work）Magpie 供应商插件：内嵌原生网关，多账号、每日签到、OpenAI 兼容接口，进程内启动零外部依赖。",
   "type": "module",
   "main": "./index.mjs",
