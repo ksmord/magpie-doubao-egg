@@ -5,6 +5,7 @@
 ## 未发布（待发版时统一打版本号）
 
 ### 修复
+- **上游缩短已输出正文时静默卡死**：`native/chat-browser.mjs` 只判 `v.len>offset`，当页面把 `text` 改短（`v.len<offset`）时既不取字也不报错，  会一直退避轮询到 `timeoutMs`（600s）才以「响应超时」收场，错误原因完全误导。  现补 `v.len<offset` 检测，立即抛「豆包工作修订了已输出的内容。」，口径与 `doubao-stream.mjs` 的 `blocks()` 一致。
 - **首字预算按账号串行叠加（最长 N×90s）**：`native/services.mjs` 原来每个账号各拿一份 90s 首字预算，3 个号都超时时最坏等 270 秒。  改为请求级共享预算 `REQUEST_FIRST_BYTE_MS=90000`：每轮取 `remaining=budgetDeadline-now()` 传给上游，  剩余量耗尽即收口；实测逐轮收窄 `[3000, 2557, 1712]`（注入 3000ms 预算）。
 - **冷却时钟与 `ready()` 不同源**：`cooldown.set(a.id, Date.now()+COOLDOWN_MS)` 用 `Date.now()`，  而 `ready()` 比较的是注入的 `now()`；两者不一致时冷却要么永不生效、要么永锁，导致换号链在注入时钟下退化成「只试一个号」。  统一改为 `now()+COOLDOWN_MS`。修复前实测只调用 1 次，修复后 3 次且预算递增收窄。
 - **首次换号前不停顿**：`FAILOVER_DELAY_MS*round` 在 `round=0` 时为 0，与「停一拍再换号」的注释相背。  改为 `*(round+1)`；实测首次换号间隔从 2ms 变为 402ms。
@@ -31,7 +32,8 @@
 - 新增 `test/first-byte.test.mjs`（4 条）、`test/chat-browser-speed.test.mjs`（7 条）、`test/reuse-compliance.test.mjs`（2 条）。
 - 新增 `test/chat-browser-first-byte.test.mjs`（3 条）、`test/failover-first-byte-e2e.test.mjs`（3 条）、`test/protocol-status.test.mjs`（4 条）。
 - 新增 `test/failover-budget.test.mjs`（3 条）：共享预算不叠加、首次换号必停一拍、预算逐轮收窄。
-- `npm test` 130/130、`npm run check` 退出 0。
+- 新增 `test/chat-browser-shrink.test.mjs`（3 条）：改短立即报错、正常增长不受影响、长度不变不误判。
+- `npm test` 133/133、`npm run check` 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

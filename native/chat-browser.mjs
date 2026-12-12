@@ -164,6 +164,8 @@ export class ChatBrowser{
        const st=await self.cdp.send('Runtime.evaluate',{expression:`(()=>{const x=window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}];if(!x)return null;const t=x.text;return {len:t.length,done:x.done,error:x.error,status:x.status,patch:t.slice(${offset})};})()`,returnByValue:true});
        const v=st?.result?.value;
        if(!v)throw new Error('浏览器页面已丢失请求状态');
+       // 页面把已输出正文改短了：继续轮询只会空转到总超时，这里直接报错（口径同 doubao-stream 的 blocks）。
+       if(v.len<offset)throw new Error('豆包工作修订了已输出的内容。');
        if(v.len>offset){
         const text=typeof v.patch==='string'?v.patch:'';
         if(text){
