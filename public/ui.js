@@ -136,7 +136,8 @@ function renderAccounts(){
       box.append(copy,controls);article.append(top,box);
     }
     const quota=e('div','quota');
-    if(snapshot.availability?.quota===false)quota.append(e('span','quota-note','额度暂未同步，请稍后刷新'));
+    if(a.exhausted)quota.append(e('span','quota-note','额度已用尽，已自动轮空'));
+    else if(snapshot.availability?.quota===false)quota.append(e('span','quota-note','额度暂未同步，请稍后刷新'));
     else if(a.quota.length)for(const q of a.quota){const group=e('div','quota-item');group.append(e('small','',q.label),e('b','',q.view));quota.append(group);}
     else quota.append(e('span','quota-note',a.quotaState==='error'?'额度查询未成功，请点击「更新额度」':a.quotaState==='ok'?'豆包暂未返回分项额度':'点击「更新额度」查看当前余额'));
     const bottom=e('div','account-bottom'),options=e('div','account-options'),actions=e('div','account-actions');

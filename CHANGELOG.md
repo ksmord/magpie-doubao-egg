@@ -2,6 +2,22 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
 
+## 0.0.5（2026-12-12 转发稳定性）
+
+### 新增
+- **瞬时失败换号重试**：`native/services.mjs` 把单次请求抽成 `runOn()`，`chat()` 外层最多试 3 个账号（`FAILOVER_LIMIT=3`，间隔 `FAILOVER_DELAY_MS=400` 递增）。只对「瞬时 + 尚未吐出任何正文」的失败换号：空响应 `502`、上游 5xx、连接断开；已输出正文的流不重发，避免正文重复。
+- **额度耗尽自动轮空**：`native/doubao-client.mjs` 的 `quotaView()` 归纳出 `exhausted`（所有分项都 `percent>=100` 或 `used>=total`），`native/services.mjs` 落盘到账号，`native/account-state.mjs` 的 `routable()` 直接排除。选号阶段若某模型所有账号都耗尽，返回 `503 accounts_exhausted`。
+- **128k 上下文硬闸**：`CONTEXT_LIMIT=131072`，`native/model-api.mjs` 的 `parseChat()` 与 `native/services.mjs` 的 `chat()` 双层校验，超限返回 `400 context_length_exceeded` 并给出估算值，请求不进上游。
+- 面板额度区新增「额度已用尽，已自动轮空」提示。
+
+### 修复
+- 上游 `710012001` 归入 `account_login_required`（`needs_login` / 401），不再落成笼统的 `upstream_error`。
+- `normalizeProviderError` 的 `retryable` 由恒 `false` 改为按性质判定：仅 `upstream_error` 且 `httpStatus>=500` 为 `true`。
+
+### 测试
+- 新增 `test/failover.test.mjs`（6 条）：换号成功、换号上限、验证码不换号、额度耗尽轮空、128k 超限拦截、短消息不误杀。
+- `npm test` 104/104、`npm run check` 退出 0。
+
 ## 0.0.4（2026-12-12 一次性清口径）
 
 ### 修复

@@ -18,6 +18,11 @@ export async function readJson(req,limit=262144){
  if(!v||typeof v!=='object'||Array.isArray(v))throw fail(400,'请提交 JSON 对象。');
  return v;
 }
+// 豆包单模型上下文上限 128k tokens = 131072。超出就当场拒，不让上游丢一个看不出原因的错。
+const CONTEXT_LIMIT=131072;
+// 粗估：CJK 约 1 token/字，其余约 4 字符/token；叠 1.15 安全系数。
+const estimateTokens=text=>{const s=String(text||'');let cjk=0;for(const ch of s){const p=ch.codePointAt(0);if(p>=0x2e80&&p<=0x9fff||p>=0xac00&&p<=0xd7af||p>=0xf900&&p<=0xfaff)cjk++;}return Math.ceil((cjk+s.length-cjk)/4*1.15);};
+export function estimateMessages(messages){return messages.reduce((n,m)=>n+8+estimateTokens(m.content),0);}
 export function parseChat(v){
  if(typeof v.model!=='string'||!v.model||v.model.length>160)throw fail(400,'请提供模型 ID。');
  if(v.stream!==undefined&&typeof v.stream!=='boolean')throw fail(400,'stream 应为布尔值。');
@@ -32,7 +37,9 @@ export function parseChat(v){
   return {role:m.role,content};
  });
  if(!messages.some(m=>m.role==='user'&&m.content.trim()))throw fail(400,'至少需要一条非空用户消息。');
- return {model:v.model,messages,stream:v.stream===true};
+ const estimated=estimateMessages(messages);
+ if(estimated>CONTEXT_LIMIT)throw fail(400,'上下文约 '+estimated+' tokens，超过豆包 128k（131072）上限，请精简历史或清空会话。','context_length_exceeded');
+ return {model:v.model,messages,stream:v.stream===true,estimatedTokens:estimated};
 }
 function envelope(e,id){
  const status=Number.isInteger(e?.status)&&e.status>=400&&e.status<=599?e.status:502;

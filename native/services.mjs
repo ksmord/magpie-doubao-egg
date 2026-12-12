@@ -5,14 +5,25 @@ import {dayTime,validTime,same} from '../core.mjs';
 import {keyName,customKey,publicKey,readableKey} from '../keys.mjs';
 import {jsonShape,label,selectedIds,validId,parseAccountBackup} from '../transfers.mjs';
 import {normalizeProviderError} from './protocol.mjs';
+import {estimateMessages} from './model-api.mjs';
 import {browserCheckin} from './checkin-browser.mjs';
 import {onFailure,restore,routable} from './account-state.mjs';
 
 const fail=(status,message,type)=>Object.assign(new Error(message),{status,type});
+// 分项额度全部用尽才算耗尽；任一窗口还有余量就继续参与路由。
+const quotaExhausted=windows=>{
+ if(!Array.isArray(windows)||!windows.length)return false;
+ return windows.every(w=>Number.isFinite(w?.percent)?w.percent>=100:Number.isFinite(w?.total)&&Number.isFinite(w?.used)?w.used>=w.total:false);
+};
 // 豆包领取结果是异步确认的：pending 后至少隔这么久再复查，避免打爆上游。
 const RECHECK_MS=3*60_000;
 // 每个账号每个自然日只自动复查一次：复查仍未落账即判账号异常，此后只接受手动触发。
 const RECHECK_LIMIT=1;
+// 瞬时失败换号：单个请求最多试几个号、每次之间等多久。
+const FAILOVER_LIMIT=3;
+const FAILOVER_DELAY_MS=400;
+// 豆包单模型上下文上限：128k tokens = 131072。
+const CONTEXT_LIMIT=131072;
 const digest=v=>createHash('sha256').update(v).digest('hex');
 const modelId=m=>typeof m==='string'&&/^[\w.:/%+\-]{1,160}$/.test(m);
 const cleanModels=ms=>[...new Set(Array.isArray(ms)?ms.filter(modelId):[])].slice(0,100);
@@ -119,7 +130,7 @@ export async function createNativeServices({store,client,now=Date.now,bootstrapK
    retestPending:a.verificationRestored===true,upstreamCode:a.upstreamCode||0,failureAt:a.failureAt||0,
    lastRequestId:a.lastRequestId||'',checked:today&&['claimed','done'].includes(attempt.status),
    checkinAt:today?attempt.at:0,attempt:today?attempt.status:'',checkinStatus:'',rechecks:today?Number(attempt?.rechecks)||0:0,
-   plan:a.plan||'',quota:a.quota||[],quotaState:a.quotaState||'unknown',models:a.models||[]};
+   plan:a.plan||'',quota:a.quota||[],quotaState:a.quotaState||'unknown',models:a.models||[],exhausted:a.exhausted===true};
  };
  const allModels=(accounts=store.snapshot().accounts)=>cleanModels(accounts.filter(a=>a.enabled).flatMap(a=>a.models||[]));
  // 放行的模型 = 清单与用户选择取交集；没选过（空数组）= 放行全部。
@@ -129,6 +140,8 @@ export async function createNativeServices({store,client,now=Date.now,bootstrapK
  const classify=e=>normalizeProviderError(e,{httpStatus:e?.status||502});
  async function failed(account,error,requestId,{retest=false}={}){
   const e=classify(error);
+  // 上游 5xx / 连接断开这类没有改账号状态的瞬时失败，标出来供换号重试。
+  if(error?.transient===true&&!e.state)e.transient=true;
   if(e.state){
    quarantined.add(account.id);
    await store.mutate(d=>{
@@ -292,7 +305,7 @@ async function refreshCatalog(id,{signal}={}){
   busy.add(id);
   try{
    const data=await client.quota(a.session,{signal});
-   await store.mutate(d=>{const x=find(d.accounts,id);if(x.epoch===a.epoch){x.plan=friendly(data?.plan);x.quota=(Array.isArray(data?.windows)?data.windows:[]).slice(0,8).map(q=>({label:friendly(q.label),view:friendly(q.view)}));x.quotaState='ok';}});
+   await store.mutate(d=>{const x=find(d.accounts,id);if(x.epoch===a.epoch){x.plan=friendly(data?.plan);x.quota=(Array.isArray(data?.windows)?data.windows:[]).slice(0,8).map(q=>({label:friendly(q.label),view:friendly(q.view)}));x.quotaState='ok';x.exhausted=(data?.exhausted===true)||quotaExhausted(data?.windows);}});
    return {ok:true};
   }catch(e){throw await failed(a,e,randomUUID());}finally{busy.delete(id);}
  }
@@ -379,8 +392,9 @@ async function tick({signal}={}){
     }
    }finally{ticking=false;}
   }
- function select(model,{id,retest=false}={}){
-  const list=store.snapshot().accounts.filter(a=>a.enabled);
+ function select(model,{id,retest=false,exclude}={}){
+  const skip=new Set(exclude||[]);
+  const list=store.snapshot().accounts.filter(a=>a.enabled&&!skip.has(a.id));
   if(retest){
    const a=find(list,id);
    if(!a.verificationRestored||a.state!=='ready'||!a.models.includes(model)||busy.has(id))throw fail(409,'该账号当前没有可执行的验证复测。');
@@ -394,31 +408,65 @@ async function tick({signal}={}){
   if(eligible.some(a=>a.state==='needs_verification'))throw normalizeProviderError({code:710022004});
   if(eligible.some(a=>a.verificationRestored))throw fail(409,'请先在面板完成指定账号的人工复测。','verification_retest_pending');
   if(eligible.some(a=>a.state==='rate_limited'))throw normalizeProviderError({},{httpStatus:429});
+  if(eligible.length&&eligible.every(a=>a.exhausted===true))throw fail(503,'该模型的账号额度均已耗尽，已自动轮空。','accounts_exhausted');
   throw fail(503,'该模型目前没有就绪的豆包工作账号。','no_available_account');
+ }
+ async function runOn(a,{body,signal,requestId,retest,account}){
+  busy.add(a.id);
+  return {a,async *stream(){
+   let produced=false;
+   try{
+    if(retest)await store.mutate(d=>{
+     const x=find(d.accounts,a.id);
+     if(!x.verificationRestored||x.epoch!==a.epoch||!x.enabled)throw fail(409,'验证复测状态已变化。');
+     // Reserve before sending. Interrupted/crashed probes remain paused.
+     x.verificationRestored=false;x.state='needs_verification';
+    });
+    for await(const delta of client.chat(a.session,body,{signal})){
+     signal?.throwIfAborted();
+     // P3：usage 不占 produced，不影响空响判定；它是计登而非正文。
+     if(delta?.usage&&typeof delta.usage==='object')yield {usage:delta.usage};
+     if(typeof delta?.content==='string'&&delta.content){produced=true;yield {content:delta.content};}
+     else if(typeof delta?.reasoning_content==='string'&&delta.reasoning_content)yield {reasoning_content:delta.reasoning_content};
+    }
+    signal?.throwIfAborted();
+    if(!produced)throw fail(502,'豆包工作未返回文本。');
+    if(retest)await store.mutate(d=>{const x=find(d.accounts,a.id);if(x.epoch===a.epoch){x.state='ready';x.upstreamCode=0;x.failureType='';x.retryAt=0;}});
+   }catch(e){
+    if(signal?.aborted)throw e;
+    const n=await failed(a,e,requestId,{retest});
+    // 只标记「瞬时 + 尚未吐出任何正文」为可换号；已输出只能原样报错，不重发。
+    // state 为空 = 瞬时失败，没有改动账号状态，可以换号重发；state 非空 = 需人工处理。
+    n.switchable=(n.retryable===true||n.transient===true)&&!produced&&!n.state;
+    throw n;
+   }finally{busy.delete(a.id);}
+  }};
  }
  async function* chat(body,{signal,requestId,id,retest=false}={}){
   if(closed||!client.chat)throw fail(503,'豆包工作转发尚未就绪。','upstream_unavailable');
-  const a=select(body.model,{id,retest});busy.add(a.id);
-  let produced=false;
-  try{
-   if(retest)await store.mutate(d=>{
-    const x=find(d.accounts,a.id);
-    if(!x.verificationRestored||x.epoch!==a.epoch||!x.enabled)throw fail(409,'验证复测状态已变化。');
-    // Reserve before sending. Interrupted/crashed probes remain paused.
-    x.verificationRestored=false;x.state='needs_verification';
-   });
-   for await(const delta of client.chat(a.session,body,{signal})){
-    signal?.throwIfAborted();
-    // P3：usage 不占 produced，不影响空响判定；它是计登而非正文。
-    if(delta?.usage&&typeof delta.usage==='object')yield {usage:delta.usage};
-    if(typeof delta?.content==='string'&&delta.content){produced=true;yield {content:delta.content};}
-    else if(typeof delta?.reasoning_content==='string'&&delta.reasoning_content)yield {reasoning_content:delta.reasoning_content};
+  // 128k 硬闸：服务层再兜一次，绕过 HTTP 解析也不放超限请求进上游。
+  const estimated=estimateMessages(Array.isArray(body?.messages)?body.messages:[]);
+  if(estimated>CONTEXT_LIMIT)throw fail(400,'上下文约 '+estimated+' tokens，超过豆包 128k（131072）上限，请精简历史或清空会话。','context_length_exceeded');
+  if(retest){const a=select(body.model,{id,retest});yield* (await runOn(a,{body,signal,requestId,retest})).stream();return;}
+  const tried=[];
+  let last=null;
+  for(let round=0;round<FAILOVER_LIMIT;round++){
+   let a;
+   try{a=select(body.model,{exclude:tried});}
+   catch(e){if(last&&!signal?.aborted)throw last;throw e;}
+   tried.push(a.id);
+   try{
+    yield* (await runOn(a,{body,signal,requestId,retest:false})).stream();
+    return;
+   }catch(e){
+    if(signal?.aborted)throw e;
+    if(e?.switchable!==true)throw e;
+    last=e;
+    // 瞬时失败：停一拍再换下一个号，避免同一个瞬间又撞上同一类抖动。
+    await new Promise(r=>setTimeout(r,FAILOVER_DELAY_MS*round));
    }
-   signal?.throwIfAborted();
-   if(!produced)throw fail(502,'豆包工作未返回文本。');
-   if(retest)await store.mutate(d=>{const x=find(d.accounts,a.id);if(x.epoch===a.epoch){x.state='ready';x.upstreamCode=0;x.failureType='';x.retryAt=0;}});
-  }catch(e){if(signal?.aborted)throw e;throw await failed(a,e,requestId,{retest});}
-  finally{busy.delete(a.id);}
+  }
+  throw last||fail(503,'该模型暂时没有可用账号。','no_available_account');
  }
  return {
   keys,importCookies,verifyImported,migrateLegacy,preview,commit,exportAccounts,changeAccounts,removeAccount,refreshCatalog,setSelected,quota,checkin,tick,catalog,chat,
@@ -445,7 +493,7 @@ async function tick({signal}={}){
     meta[id].accounts++;
    }}
    // 明细按全量清单生成，再按放行清单裁掉未选中的：界面既要知道有哪些，也要知道放不放行。
-   const details=all.map(id=>({...meta[id]||{id,rate:null,rateText:'',accounts:0},selected:!d.selectedModels?.length||models.includes(id)}));
+   const details=all.map(id=>({...meta[id]||{id,rate:null,rateText:'',accounts:0},context:Number.isFinite(meta[id]?.context)?meta[id].context:CONTEXT_LIMIT,output:Number.isFinite(meta[id]?.output)?meta[id].output:16384,selected:!d.selectedModels?.length||models.includes(id)}));
    return {accounts:d.accounts.map(a=>exposed(a,d.scheduler)),models,selectedModels:d.selectedModels||[],allModels:all,
     modelDetails:details,records:d.records,scheduler:{enabled,time},
     updatedAt:now(),availability:{models:d.accounts.some(a=>a.catalogState==='ok')||!d.accounts.length,quota:!!client.quota,records:true}};

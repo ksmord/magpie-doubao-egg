@@ -176,7 +176,9 @@ function quotaView(overview,entry){
  }
  const plan=clean(entry?.data?.membership_display_name??entry?.data?.current_subscription?.display?.short_name??
   data.membership_display_name??data.current_subscription?.display?.short_name);
- return {plan,windows};
+ // 全部分项都写着用完了才算耗尽；只要有一项还有余量就不算。
+ const exhausted=windows.length>0&&windows.every(w=>w.percent!==undefined?w.percent>=100:w.total!==undefined&&w.used!==undefined?w.used>=w.total:false);
+ return {plan,windows,exhausted};
 }
 
 function dailyTasks(value,group){
@@ -212,8 +214,10 @@ export function createDoubaoClient({fetchImpl=fetch,now=Date.now,chatBrowser:inj
     headers:{Cookie:s.cookieHeader,Origin:ORIGIN,Referer:ORIGIN+'/chat/','Agw-Js-Conv':'str',
      Accept:route==='chat'?'text/event-stream, application/json':'application/json','Content-Type':'application/json',
      ...(s.userAgent?{'User-Agent':s.userAgent}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})});
-  }catch{signal?.throwIfAborted();throw fail(502,'连接豆包工作失败。');}
+  }catch(e){signal?.throwIfAborted();const err=fail(502,'连接豆包工作失败。');err.transient=true;throw err;}
   if(route==='chat'&&response.ok&&/^text\/event-stream(?:;|$)/i.test(response.headers.get('content-type')||''))return response;
+ // 上游 5xx 是瞬时抖动，不是账号问题：标 transient 让服务层换号重发。
+ if(response.status>=500){const err=vendorError(response.status,{});err.transient=true;throw err;}
   let value;
   try{value=await limitedJson(response);}catch(error){if(!response.ok)throw vendorError(response.status,{});throw error;}
   const code=Number(upstreamCode(value)||0);

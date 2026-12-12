@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {normalizeProviderError} from './protocol.mjs';
 export function routable(account,now=Date.now()){
+ // 额度耗尽的账号直接轮空：既不参与选号，也不会被调度器反复唤起。
+ if(account?.exhausted===true)return false;
  return account?.enabled===true&&(account.state==='ready'||account.state==='rate_limited'&&Number.isFinite(account.retryAt)&&account.retryAt<=now);
 }
 export function onFailure(account,error,{now=Date.now(),requestId=''}={}){
