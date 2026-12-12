@@ -43,6 +43,27 @@ try {
   });
   console.log('页面签名状态:', JSON.stringify(signer?.result?.value));
 
+  // 验证签名入口可真实调用：frontierSign({...}) 应产出 {X-Bogus: string}。
+  // 真机实测【2026-12-12】：frontierSign({'X-MS-STUB':'abc'}) -> {"X-Bogus":"fh3DWc/1mqhwv3yO"}；
+  // bdms.init() 直接外部调用会因内部态缺失（reading 'boe'）报错，属正常，不需调 init。
+  try {
+    const sig = await cb.cdp.send('Runtime.evaluate', {
+      expression: 'JSON.stringify(window.bdms.frontierSign({"X-MS-STUB":"probe"}))',
+      returnByValue: true
+    });
+    const raw = sig?.result?.value || '';
+    let ok = false;
+    try {
+      const parsed = JSON.parse(raw);
+      ok = typeof parsed['X-Bogus'] === 'string' && parsed['X-Bogus'].length > 0;
+    } catch {}
+    console.log('签名可调用:', ok, '| 产出:', raw.slice(0, 80));
+    if (!ok) errors.push('frontierSign 未产出 X-Bogus');
+  } catch (e) {
+    errors.push('frontierSign: ' + e.message);
+    console.log('签名调用失败:', e.message);
+  }
+
   // 验证 Network 域是否真的启用（并行 enable 若没生效，这里会报错）
   try {
     await cb.cdp.send('Network.setCookie', {name: 'probe', value: '1', domain: '.doubao.com', path: '/'});

@@ -30,6 +30,7 @@
 - **首字预算两条通道统一**：`native/doubao-client.mjs` 把 `firstByteMs` 同时传给裸 fetch 看门狗与 `createChatBrowser`，阈值只有一份。
 
 ### 实测
+- **签名入口可真实调用（真机）**：`window.bdms.frontierSign({"X-MS-STUB":"probe"})` 返回 `{"X-Bogus":"64ecWfGv90wtwXdx"}`，  两次运行值不同，含时间/随机因子。说明判定「frontierSign 是 function」即等价于「签名能力可用」，且**不依赖登录态**。- `bdms.init()` 从外部直接调用会因内部态缺失（`Cannot read properties of undefined (reading 'boe')`）报错，属正常，主流程不需要调它。- 新增真机冒烟 `test/signer-live.test.mjs`：默认 skip，`DW_LIVE_CHROME=1` 时启用（冷启 4–5s），断言能产出长度合理的 `X-Bogus`。
 - **真机采样时间线（Chromium 157.0.8103.78，`scripts/probe-coldstart.mjs` 与临时采样脚本）**：`0ms loading / fetch 原生` → `600ms interactive / fetch 已包装 / bdms undefined` → `900ms complete / bdms object(frontierSign, init)`。修正后 `ensure()` 5172ms（比只判 fetch 多约 1s）。
 - **真机（Termux aarch64 + Chromium 157.0.8103.78）冷启实测**：`ensure()` 总耗时 4139ms；`Network.enable` 并行生效（`setCookie` 可用）；`setUserAgentOverride` 生效（页面 UA 含 `Windows NT`）；`waitReady` 等到 `complete` + 签名器就位才返回。脚本：`scripts/probe-coldstart.mjs`。
 - 封顶 250→100：长空转首字 9202ms → 3865ms（−58.3%），CDP 往返次数不变（44 次）。
@@ -46,7 +47,7 @@
 - 新增 `test/chat-browser-coldstart.test.mjs`（3 条）：cookie 并行不线性增长、探测间隔远快于 250ms、默认参数口径。
 - `test/chat-browser-coldstart.test.mjs` 追加 2 条：签名器未就位不得放行、表达式必须包含签名器判定。
 - `test/chat-browser-coldstart.test.mjs` 追加 1 条：`bdms` 在但 `frontierSign` 非函数时不得放行。
-- `npm test` 145/145、`npm run check` 退出 0。
+- `npm test` 146（145 pass + 1 skipped）、`npm run check` 退出 0；真机冒烟另跑 `DW_LIVE_CHROME=1 npm test`。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 
