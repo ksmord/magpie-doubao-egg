@@ -5,6 +5,7 @@
 ## 未发布（待发版时统一打版本号）
 
 ### 修复
+- **停滞换号会 N×120s 叠加**：`stallMs` 上线后，若所有账号都在「未出正文」阶段停住，会依次换号各等 120 秒，  3 个号即 360 秒【实测】。现与首字预算同构，新增请求级共享 `stallBudgetMs`（默认 120000）：  每轮传 `stallMs=min(剩余首字预算, 剩余停滞预算)`，实测逐轮收窄 `[3000, 2568, 1734]`。
 - **上游缩短已输出正文时静默卡死**：`native/chat-browser.mjs` 只判 `v.len>offset`，当页面把 `text` 改短（`v.len<offset`）时既不取字也不报错，  会一直退避轮询到 `timeoutMs`（600s）才以「响应超时」收场，错误原因完全误导。  现补 `v.len<offset` 检测，立即抛「豆包工作修订了已输出的内容。」，口径与 `doubao-stream.mjs` 的 `blocks()` 一致。
 - **首字预算按账号串行叠加（最长 N×90s）**：`native/services.mjs` 原来每个账号各拿一份 90s 首字预算，3 个号都超时时最坏等 270 秒。  改为请求级共享预算 `REQUEST_FIRST_BYTE_MS=90000`：每轮取 `remaining=budgetDeadline-now()` 传给上游，  剩余量耗尽即收口；实测逐轮收窄 `[3000, 2557, 1712]`（注入 3000ms 预算）。
 - **冷却时钟与 `ready()` 不同源**：`cooldown.set(a.id, Date.now()+COOLDOWN_MS)` 用 `Date.now()`，  而 `ready()` 比较的是注入的 `now()`；两者不一致时冷却要么永不生效、要么永锁，导致换号链在注入时钟下退化成「只试一个号」。  统一改为 `now()+COOLDOWN_MS`。修复前实测只调用 1 次，修复后 3 次且预算递增收窄。
@@ -35,7 +36,8 @@
 - 新增 `test/failover-budget.test.mjs`（3 条）：共享预算不叠加、首次换号必停一拍、预算逐轮收窄。
 - 新增 `test/chat-browser-shrink.test.mjs`（3 条）：改短立即报错、正常增长不受影响、长度不变不误判。
 - 新增 `test/chat-browser-stall.test.mjs`（3 条）：停滞上限级收口、持续出字不误杀、`stallMs=0` 关闭判定。
-- `npm test` 136/136、`npm run check` 退出 0。
+- 新增 `test/stall-failover.test.mjs`（3 条）：已出正文后停滞不换号、未出正文停滞最多试 3 次、停滞预算逐轮收窄。
+- `npm test` 139/139、`npm run check` 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

@@ -24,6 +24,8 @@ const FAILOVER_LIMIT=3;
 const FAILOVER_DELAY_MS=400;
 // 一次请求的首字总预算：多个号轮流超时时共享这一份，避免 N×90s 串行叠加（3 号曾达 270s）。
 const REQUEST_FIRST_BYTE_MS=90000;
+// 停滞预算同理：未出正文就停住的轮次共用一份，避免 N×120s 叠加（3 号曾达 360s）。
+const REQUEST_STALL_MS=120000;
 // 豆包单模型上下文上限：128k tokens = 131072。
 const CONTEXT_LIMIT=131072;
 const digest=v=>createHash('sha256').update(v).digest('hex');
@@ -69,7 +71,7 @@ function backupRows(value){
  });
 }
 
-export async function createNativeServices({store,client,now=Date.now,bootstrapKey,chromeBin,checkinImpl,firstByteBudgetMs=REQUEST_FIRST_BYTE_MS}={}){
+export async function createNativeServices({store,client,now=Date.now,bootstrapKey,chromeBin,checkinImpl,firstByteBudgetMs=REQUEST_FIRST_BYTE_MS,stallBudgetMs=REQUEST_STALL_MS}={}){
  await store.mutate(d=>{
   if(!d.keys.some(k=>k.builtIn)){
    const key=readableKey(bootstrapKey)?bootstrapKey:freshKey();
@@ -416,7 +418,7 @@ async function tick({signal}={}){
   if(eligible.length&&eligible.every(a=>a.exhausted===true))throw fail(503,'该模型的账号额度均已耗尽，已自动轮空。','accounts_exhausted');
   throw fail(503,'该模型目前没有就绪的豆包工作账号。','no_available_account');
  }
- async function runOn(a,{body,signal,requestId,retest,account,firstByteMs}){
+ async function runOn(a,{body,signal,requestId,retest,account,firstByteMs,stallMs}){
   busy.add(a.id);
   return {a,async *stream(){
    let produced=false;
@@ -427,7 +429,7 @@ async function tick({signal}={}){
      // Reserve before sending. Interrupted/crashed probes remain paused.
      x.verificationRestored=false;x.state='needs_verification';
     });
-    for await(const delta of client.chat(a.session,body,{signal,firstByteMs})){
+    for await(const delta of client.chat(a.session,body,{signal,firstByteMs,stallMs})){
      signal?.throwIfAborted();
      // P3：usage 不占 produced，不影响空响判定；它是计登而非正文。
      if(delta?.usage&&typeof delta.usage==='object')yield {usage:delta.usage};
@@ -457,6 +459,7 @@ async function tick({signal}={}){
   let last=null;
   // 请求级首字预算：所有换号轮次共用，每轮取「剩余量」，用完就直接报最后一错，不再新开 90s。
   const budgetStart=now(),budgetDeadline=budgetStart+firstByteBudgetMs;
+  const stallDeadline=budgetStart+stallBudgetMs;
   for(let round=0;round<FAILOVER_LIMIT;round++){
    let a;
    try{a=select(body.model,{exclude:tried});}
@@ -466,7 +469,9 @@ async function tick({signal}={}){
     // 剩余预算不够一个最小可用窗口时，不再开新号（否则又白等一个满额预算）。
     const remaining=budgetDeadline-now();
     if(remaining<=0)throw last||fail(504,'豆包工作首字预算已耗尽。','first_byte_budget_exhausted');
-    yield* (await runOn(a,{body,signal,requestId,retest:false,firstByteMs:remaining})).stream();
+    // 停滞剩余量同理收窄：只剩几十毫秒时不再新开一个满额停滞窗口。
+    const stallRemaining=Math.max(1,Math.min(remaining,stallDeadline-now()));
+    yield* (await runOn(a,{body,signal,requestId,retest:false,firstByteMs:remaining,stallMs:stallRemaining})).stream();
     return;
    }catch(e){
     if(signal?.aborted)throw e;

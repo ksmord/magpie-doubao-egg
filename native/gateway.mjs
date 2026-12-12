@@ -10,7 +10,7 @@ import {createDoubaoClient} from './doubao-client.mjs';
 import {ingress} from '../ingress.mjs';
 
 export async function startNative({dir,tmpRoot=join(dir,'browser-tmp'),modelPort=43861,panelPort=43862,panelOnly=false,
- client,publicOrigin,proxyToken,bindHost,bootstrapKey,timer=true,now=Date.now,browserLoginOptions,cloudConfigPath,cloudFetch,chromeBin,firstByteBudgetMs,firstByteMs,stallMs}){
+ client,publicOrigin,proxyToken,bindHost,bootstrapKey,timer=true,now=Date.now,browserLoginOptions,cloudConfigPath,cloudFetch,chromeBin,firstByteBudgetMs,firstByteMs,stallMs,stallBudgetMs}){
  client=client||createDoubaoClient({chromium:chromeBin,...(firstByteMs!==undefined?{firstByteMs}:{}),...(stallMs!==undefined?{stallMs}:{})});
  // panelOnly=true 表示"不起对外模型端口"：聊天由宿主 Magpie 网关经 loader.fetch 进程内直连，插件只起 panel。
  // 注意：modelPort=0 仍保留原生语义 = 让 OS 随机分配端口（勿混用）。
@@ -45,7 +45,7 @@ export async function startNative({dir,tmpRoot=join(dir,'browser-tmp'),modelPort
   })();return stopping;
  }
  try{
-    services=await createNativeServices({store,client,now,bootstrapKey,chromeBin,...(firstByteBudgetMs!==undefined?{firstByteBudgetMs}:{})});
+    services=await createNativeServices({store,client,now,bootstrapKey,chromeBin,...(firstByteBudgetMs!==undefined?{firstByteBudgetMs}:{}),...(stallBudgetMs!==undefined?{stallBudgetMs}:{})});
    // 只有 withModel 才起对外模型端口；否则仅面板，聊天由宿主进程内直连。
    if(withModel){
     modelServer=createServer(createModelHandler({services,shutdown:abort.signal,
