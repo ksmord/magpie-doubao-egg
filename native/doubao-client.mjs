@@ -208,14 +208,14 @@ function dailyTasks(value,group){
  visit(value.data||value,group,0);return [...results.values()];
 }
 
-export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedChatBrowser,chromium,firstByteMs=90000}={}){
+export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedChatBrowser,chromium,firstByteMs=90000,stallMs=120000}={}){
  // 显式传入优先；否则用 keep-alive 池；最后才回落裸 fetch。
  fetchImpl=fetchImpl||pooledFetch||fetch;
  // Only fixed Doubao endpoints are reachable; redirects are never followed.
  const catalogs=new Map();
  const useBrowser=!!injectedChatBrowser||!!chromium;
  // 两条通道共用同一首字上限：裸 fetch 用看门狗，浏览器代打用 firstByteMs 截止。
- const chatBrowser=useBrowser?(injectedChatBrowser||createChatBrowser({chromium,firstByteMs})):null;
+ const chatBrowser=useBrowser?(injectedChatBrowser||createChatBrowser({chromium,firstByteMs,stallMs})):null;
  async function request(s,route,data,{signal}={}){
   const method=route==='identity'?'GET':'POST';
   // chat 拆两段：首包 firstByteMs（默认 90s）内必须回来，否则立刻判瞬时失败去换号；整条流仍给 600s。

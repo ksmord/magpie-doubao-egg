@@ -17,6 +17,7 @@
 - **`package-consistency` 的 `tag` 作用域**：断言辅助变量原在 for 循环体内，侧车校验取不到而报错；已上提到函数作用域。
 
 ### 变更
+- **新增停滞上限 `stallMs`（默认 120000）**：`native/chat-browser.mjs` 原先只有首字截止与总超时 `timeoutMs=600000`，  首字出完后若页面卡死或上游挂起（`len` 长期不变），只能等满 600s 才以「响应超时」收场。  现在记录 `lastAt`（最后出字时刻），超过 `stallMs` 无新内容即抛 `504` + `transient=true`，可进换号；`0` 表示关闭。  参数经 `createDoubaoClient` → `createChatBrowser` → `startNative` 全链透传。
 - **正文切片合并为一次 CDP 调用**：`native/chat-browser.mjs` 原先每拍先探测 `{len,done,error,status}`，再有正文时单独发一次 `text.slice`，  每出一段正文要两次 CDP 往返，且正文被 `returnByValue` 序列化两次。改为单次 `Runtime.evaluate` 返回 `{len,done,error,status,patch}`，  `patch` 即本次增量。实测每出一次字少一次往返（第 2 拍出字 6→5，第 5 拍 9→8），首字耗时不退化。
 - **冷启与重建不再硬睡**：`native/chat-browser.mjs` 的 `sleep(6000)`/`sleep(5000)` 改为 `waitReady(maxMs)` 轮询 `document.readyState`，  就绪即返回（`readyWaitMs=6000`、`navWaitMs=5000`）。
 - **稳态轮询自适应**：恒定 `sleep(250)` 改为 `pollMinMs=25` 起步、无新内容 ×2 退避、`pollMaxMs=100` 封顶，有正文立即回 25ms。
@@ -33,7 +34,8 @@
 - 新增 `test/chat-browser-first-byte.test.mjs`（3 条）、`test/failover-first-byte-e2e.test.mjs`（3 条）、`test/protocol-status.test.mjs`（4 条）。
 - 新增 `test/failover-budget.test.mjs`（3 条）：共享预算不叠加、首次换号必停一拍、预算逐轮收窄。
 - 新增 `test/chat-browser-shrink.test.mjs`（3 条）：改短立即报错、正常增长不受影响、长度不变不误判。
-- `npm test` 133/133、`npm run check` 退出 0。
+- 新增 `test/chat-browser-stall.test.mjs`（3 条）：停滞上限级收口、持续出字不误杀、`stallMs=0` 关闭判定。
+- `npm test` 136/136、`npm run check` 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

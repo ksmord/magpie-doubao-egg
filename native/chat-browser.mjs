@@ -81,7 +81,7 @@ function startScript(payload,slot){
 
 // 一个浏览器实例，串行复用。
 export class ChatBrowser{
- constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,firstByteMs=90000,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.firstByteMs=firstByteMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
+ constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,firstByteMs=90000,stallMs=120000,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.firstByteMs=firstByteMs;this.stallMs=stallMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
 
  async ensure(){
   this.cancelIdle();
@@ -151,7 +151,7 @@ export class ChatBrowser{
      const encoder=new TextEncoder();let offset=0;
      // 自适应轮询：无新内容时 25ms 起、×2 退避到 100ms 封顶；一有正文立即回 25ms。
      // 原为恒定 sleep(250)：首字最多白等 250ms，整条流每秒只看 4 次。
-     const t0=Date.now();let firstChunkAt=0,wait=Math.max(1,self.pollMinMs),polls=0;
+     const t0=Date.now();let firstChunkAt=0,wait=Math.max(1,self.pollMinMs),polls=0,lastAt=Date.now();
      try{
       for(;;){
        if(signal?.aborted)throw new Error('已取消');
@@ -159,6 +159,10 @@ export class ChatBrowser{
        // 首字截止：到点仍无正文则判瞬时失败，让上层换号；正文已开流后不再受此限。
        if(!firstChunkAt&&self.firstByteMs>0&&Date.now()-t0>self.firstByteMs){
         throw Object.assign(new Error('豆包工作 '+Math.round(self.firstByteMs/1000)+' 秒内没有回出首字，判为瞬时失败。'),{status:504,transient:true});
+       }
+       // 停滞上限：首字已出但长时间无新内容（页面卡死、上游挂起），不能等满 timeoutMs。
+       if(self.stallMs>0&&Date.now()-lastAt>self.stallMs){
+        throw Object.assign(new Error('豆包工作已连续 '+Math.round(self.stallMs/1000)+' 秒没有输出新内容，判为停滞。'),{status:504,transient:true});
        }
        // 一次调用同时拿状态与增量正文：原先「探针 + 单独 slice」每出一段正文要两次 CDP 往返。
        const st=await self.cdp.send('Runtime.evaluate',{expression:`(()=>{const x=window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}];if(!x)return null;const t=x.text;return {len:t.length,done:x.done,error:x.error,status:x.status,patch:t.slice(${offset})};})()`,returnByValue:true});
@@ -169,7 +173,7 @@ export class ChatBrowser{
        if(v.len>offset){
         const text=typeof v.patch==='string'?v.patch:'';
         if(text){
-         offset+=text.length;wait=Math.max(1,self.pollMinMs);
+         offset+=text.length;wait=Math.max(1,self.pollMinMs);lastAt=Date.now();
          if(!firstChunkAt){firstChunkAt=Date.now();self.emitTiming({phase:'first-chunk',ms:firstChunkAt-t0,slot,polls:polls+1});}
          controller.enqueue(encoder.encode(text));
         }
