@@ -275,6 +275,52 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
   return value;
  }
  const launch=(s,opts)=>request(s,'launch',{},opts);
+ // 从 /chat 的 SSR HTML 里取 office 模式的模型菜单（思路来源 miaocell/magpie-doubao-work-auth）。
+ function endOfJsonObject(html,start){
+  let depth=0,inStr=false,esc=false;
+  for(let i=start;i<html.length;i++){
+   const c=html[i];
+   if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
+   if(c==='"'){inStr=true;continue;}
+   if(c==='{')depth++;
+   else if(c==='}'){depth--;if(!depth)return i+1;}
+  }
+  return -1;
+ }
+ function parseSsrMenu(html){
+  if(typeof html!=='string'||!html)return [];
+  const KEY='"modeSelectData"';
+  for(let at=0;;){
+   const found=html.indexOf(KEY,at);
+   if(found<0)return [];
+   at=found+KEY.length;
+   let i=at;
+   while(i<html.length&&/\s/u.test(html[i]))i++;
+   if(html[i]!==':')continue;
+   i++;
+   while(i<html.length&&/\s/u.test(html[i]))i++;
+   if(html[i]!=='{')continue;
+   const end=endOfJsonObject(html,i);
+   if(end<0)continue;
+   let data;
+   try{data=JSON.parse(html.slice(i,end));}catch{continue;}
+   const conf=data?.modeSelectConfig??data?.menuConfV2??null;
+   const list=Array.isArray(conf?.menu_item_list)?conf.menu_item_list:null;
+   if(list&&list.length)return list;
+  }
+ }
+ async function requestHtml(s,path,{signal}={}){
+  const res=await fetchImpl(new URL(path,ORIGIN),{method:'GET',redirect:'follow',
+   signal:AbortSignal.timeout(25000),
+   headers:{Cookie:s.cookieHeader,Origin:ORIGIN,Referer:ORIGIN+'/chat/',
+    Accept:'text/html,application/xhtml+xml',...(s.userAgent?{'User-Agent':s.userAgent}:{})}});
+  if(!res.ok)throw fail(res.status,'豆包页面读取失败。');
+  return await res.text();
+ }
+ async function ssrMenu(s,opts){
+  const html=await requestHtml(s,'/chat/',opts);
+  return parseSsrMenu(html);
+ }
  async function catalog(s,opts){
   const key=createHash('sha256').update(s.cookieHeader).digest('hex');
   const previous=catalogs.get(key);
@@ -282,13 +328,20 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
   const l=await launch(s,opts),bot=str(l.data?.assistant_bot_id||l.assistant_bot_id);
   if(!bot)throw fail(502,'豆包工作未返回助手信息。');
   // 【实测 2026-12-12】目录接口全部失效：
-  //   brief_list      -> 710010202 common invalid param
-  //   get_item_conf   -> 710010702 system error（带 bot_id/item_ids 都一样）
-  // 唯一仍稳定返回模型清单的是 launch 的 data.model_list（实测 67 条），
-  // 每条形如 {name, model_type, model_name,...}，model_type 即 chat 的 model_item_key。
-  const ml=Array.isArray(l?.data?.model_list)?l.data.model_list:(Array.isArray(l?.model_list)?l.model_list:[]);
+  //   brief_list    -> 710010202 common invalid param
+  //   get_item_conf -> 710010702 system error（带 bot_id/item_ids 都一样）
+  //   launch.data.model_list -> 67 条但 name 全混淆成 Aoe/ogt/ogf，无法当模型表
+  // 可靠口径：/chat 页面 SSR 内联的 modeSelectData.menuConfV2.menu_item_list，
+  // 由服务端 loader 注入，含 model_item_key / item_id / model_extra_params。
+  // 思路来自 miaocell/magpie-doubao-work-auth（AGPL-3.0-only），实现另写。
+  const ssr=await ssrMenu(s,opts);
   const models={};
-  for(const it of ml){const t=str(it?.model_type);if(!t)continue;models[t]={id:t,name:clean(it?.name)||t,modeId:'3',agentMode:1,deepThink:0,extra:{}};}
+  for(const it of ssr){
+   const k=str(it?.model_item_key);if(!k)continue;
+   const extra=plain(it?.model_extra_params)?it.model_extra_params:{};
+   models[k]={id:k,name:clean(it?.name)||k,modeId:str(it?.default_mode)||'3',agentMode:1,
+    deepThink:Number(it?.item_id)||0,level:Number(it?.item_id)||0,extra};
+  }
   if(!Object.keys(models).length)throw fail(502,'豆包工作模型目录为空或已变化。');
   const data={bot,models,at:now()};
   if(catalogs.size>=64)catalogs.delete(catalogs.keys().next().value);
@@ -337,7 +390,7 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
    const {bot,models}=await catalog(s,{signal});
    const model=Object.hasOwn(models,body.model)?models[body.model]:undefined;
    if(!model)throw fail(404,'此账号的豆包模型目录已变化。');
-   const id=randomUUID(),at=now(),mode=model.modeId||'3';
+   const id=randomUUID(),at=now(),mode=model.modeId||'3',level=Number(model.deepThink)||0;
    const history=body.messages;
    const message=history.length===1&&history[0].role==='user'?history[0].content:JSON.stringify(history);
    const block={block_type:10000,content:{text_block:{text:message,icon_url:'',icon_url_dark:'',summary:''},pc_event_block:''},
@@ -345,14 +398,14 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
    const option={create_time_ms:at,need_create_conversation:true,conversation_init_option:{need_ack_conversation:true},
     need_deep_think:model.deepThink,is_audio:false,answer_with_suggest:false,tts_switch:false,is_regen:false,is_replace:false,
     unique_key:randomUUID(),start_seq:0,sse_recv_event_options:{support_chunk_delta:true},
-    support_lazy_fetch_stream:true,is_old_user:true,conversation_mode:2,
+    support_lazy_fetch_stream:true,is_old_user:true,conversation_mode:2,send_message_scene:'',
     recovery_option:{is_recovery:false,req_create_time_sec:Math.floor(at/1000),append_sse_event_scene:0},message_storage_type:0};
    const ext={use_deep_think:String(model.deepThink),sub_conv_firstmet_type:'1',commerce_credit_config_enable:'0'};
    if(model.agentMode||model.modeId){
     const extra=model.extra;
-    Object.assign(option,{agent_mode:model.agentMode,model_config:{model_item_key:model.id,model_extra_params:extra},
-     conversation_init_ext:{model_item_key:model.id,reasoning_effort:'0',mode_id:mode},
-     aggregate_params:{mention_skill_list:'[]',mention_plugin_list:'[]',mention_ext:'[{}]',conversation_mode:'2',mode_id:mode,model_item_key:model.id,agent_mode:String(model.agentMode),reasoning_effort:'0',...(extra.provider_id?{provider_id:extra.provider_id}:{})}});
+    Object.assign(option,{agent_mode:model.agentMode,model_config:{model_item_key:model.id,model_extra_params:extra,reasoning_effort:model.level},
+     conversation_init_ext:{model_item_key:model.id,reasoning_effort:String(model.level),mode_id:mode},
+     aggregate_params:{mention_skill_list:'[]',mention_plugin_list:'[]',mention_ext:'[{}]',conversation_mode:'2',mode_id:mode,model_item_key:model.id,agent_mode:String(model.agentMode),reasoning_effort:String(model.level),...(extra.provider_id?{provider_id:extra.provider_id}:{})}});
     ext.agent_mode=String(model.agentMode);
     // 【实测 2026-12-11】general_task_param 会让上游返回「出了点问题，请稍后重试。」，
     // 该分支只属于桌面客户端沙箱任务；普通对话去掉它后 agent_mode:1 仍可正常出字。
