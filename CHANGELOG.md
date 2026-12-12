@@ -1,6 +1,21 @@
 <!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
+## 0.0.6（2026-12-12 首包看门狗接线）
+### 修复
+- **firstByte 声明即死代码（0.0.5 遗留）**：native/doubao-client.mjs 的 request() 原先只声明 firstByte（chat 路由取 90000，其它取 budget），
+  该值从未进入 signal 或超时判定，0.0.5 宣称的首包 90s 即判瞬时失败没有生效路径。现改为可注入参数 firstByteMs（默认 90000），
+  接独立 AbortController 看门狗，只覆盖等响应头这一段。
+- **首包超时的错误形状**：看门狗咬到时抛 504 且 transient=true，由 normalizeProviderError 判为 upstream_error、retryable=true，
+  进入 native/services.mjs 既有 switchable 换号分支；响应头一到立即 clearTimeout，正文流仍归 requestSignal（chat 600s）
+  与 decodeEvents 的 idleMs=60000 管，短间隔暂停不会被误扼。
+- **看门狗误伤调用方中断**：catch 里先 signal.throwIfAborted()，再用 !requestSignal.aborted 收窄，
+  调用方主动 abort 不会被包装成首包超时。
+- **失败号重复入选**：native/services.mjs 换号前写 cooldown（COOLDOWN_MS=2000），避免同一轮立刻复用刚失败的号。
+
+### 测试
+- 新增 test/first-byte.test.mjs（4 条）：首包超时判 504 + transient、响应头及时不误杀、正文中途暂停不被 firstByteMs 扼断、调方 abort 不误判。
+- npm test 108/108、npm run check 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

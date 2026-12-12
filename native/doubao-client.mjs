@@ -6,6 +6,14 @@ import {decodeEvents} from './doubao-stream.mjs';
 import {createChatBrowser} from './chat-browser.mjs';
 
 const ORIGIN='https://www.doubao.com';
+// 自定义 fetch 用 keep-alive dispatcher：安卓网络每次新建 TLS 握手最容易被掐。
+// 只有 Node 带 undici 时才装配，失败就回落到全局 fetch，不影响其他平台。
+let pooledFetch=null;
+try{
+ const {Agent,setGlobalDispatcher}=await import('undici');
+ setGlobalDispatcher(new Agent({connections:8,keepAliveTimeout:60000,keepAliveMaxTimeout:120000,pipelining:1}));
+ pooledFetch=(...a)=>fetch(...a);
+}catch{pooledFetch=null;}
 const ROUTES=Object.freeze({
  identity:'/passport/account/info/v2/',
  launch:'/alice/user/launch',
@@ -200,21 +208,42 @@ function dailyTasks(value,group){
  visit(value.data||value,group,0);return [...results.values()];
 }
 
-export function createDoubaoClient({fetchImpl=fetch,now=Date.now,chatBrowser:injectedChatBrowser,chromium}={}){
+export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedChatBrowser,chromium,firstByteMs=90000}={}){
+ // 显式传入优先；否则用 keep-alive 池；最后才回落裸 fetch。
+ fetchImpl=fetchImpl||pooledFetch||fetch;
  // Only fixed Doubao endpoints are reachable; redirects are never followed.
  const catalogs=new Map();
  const useBrowser=!!injectedChatBrowser||!!chromium;
  const chatBrowser=useBrowser?(injectedChatBrowser||createChatBrowser({chromium})):null;
  async function request(s,route,data,{signal}={}){
   const method=route==='identity'?'GET':'POST';
-  const requestSignal=signal?AbortSignal.any([signal,AbortSignal.timeout(route==='chat'?600000:25000)]):AbortSignal.timeout(route==='chat'?600000:25000);
+  // chat 拆两段：首包 firstByteMs（默认 90s）内必须回来，否则立刻判瞬时失败去换号；整条流仍给 600s。
+  const budget=route==='chat'?600000:25000;
+  const firstByte=route==='chat'?firstByteMs:budget;
+  const requestSignal=signal?AbortSignal.any([signal,AbortSignal.timeout(budget)]):AbortSignal.timeout(budget);
+  // 首包看门狗只掐「等响应头」这一段：到点 abort 判瞬时失败；响应头一到立刻撤掉，
+  // 正文流的时间预算仍归 requestSignal(600s) 与 decodeEvents 的 idleMs 管。
+  const firstByteGuard=new AbortController();
+  const watchFirstByte=route==='chat'&&Number.isFinite(firstByte)&&firstByte>0&&firstByte<budget;
+  const fetchSignal=watchFirstByte?AbortSignal.any([requestSignal,firstByteGuard.signal]):requestSignal;
+  let firstByteTimer=null;
+  // 定时器不 unref：它必须在 finally 里被显式 clear，且要保持事件循环等判定结果。
+  if(watchFirstByte)firstByteTimer=setTimeout(()=>firstByteGuard.abort(),firstByte);
   let response;
   try{
-   response=await fetchImpl(endpoint(route,s),{method,redirect:'error',signal:requestSignal,
+   response=await fetchImpl(endpoint(route,s),{method,redirect:'error',signal:fetchSignal,
     headers:{Cookie:s.cookieHeader,Origin:ORIGIN,Referer:ORIGIN+'/chat/','Agw-Js-Conv':'str',
      Accept:route==='chat'?'text/event-stream, application/json':'application/json','Content-Type':'application/json',
      ...(s.userAgent?{'User-Agent':s.userAgent}:{})},...(method==='POST'?{body:JSON.stringify(data)}:{})});
-  }catch(e){signal?.throwIfAborted();const err=fail(502,'连接豆包工作失败。');err.transient=true;throw err;}
+  }catch(e){
+   signal?.throwIfAborted();
+   // 看门狗咬到 = 上游在 firstByteMs 内没回出响应头，属于可换号的瞬时失败；
+   // 其它连接类错误沿用原口径。
+   if(firstByteGuard.signal.aborted&&!requestSignal.aborted){
+    const err=fail(504,'豆包工作 '+Math.round(firstByte/1000)+' 秒内没有回出首包，判为瞬时失败。');err.transient=true;throw err;
+   }
+   const err=fail(502,'连接豆包工作失败。');err.transient=true;throw err;
+  }finally{if(firstByteTimer){clearTimeout(firstByteTimer);firstByteTimer=null;}}
   if(route==='chat'&&response.ok&&/^text\/event-stream(?:;|$)/i.test(response.headers.get('content-type')||''))return response;
  // 上游 5xx 是瞬时抖动，不是账号问题：标 transient 让服务层换号重发。
  if(response.status>=500){const err=vendorError(response.status,{});err.transient=true;throw err;}

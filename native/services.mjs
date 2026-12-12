@@ -76,6 +76,9 @@ export async function createNativeServices({store,client,now=Date.now,bootstrapK
  });
  const busy=new Set(),quarantined=new Set(),previews=new Map();
  let cursor=0,ticking=false,closed=false;
+// 账号级冷却：瞬时失败后短时间内不再被选中，避免两个号轮流撞同一个抖动窗口。
+const cooldown=new Map();
+const COOLDOWN_MS=2000;
  const find=(list,id)=>{
   if(!validId(id))throw fail(400,'账号标识无效。');
   const a=list.find(a=>a.id===id);if(!a)throw fail(404,'未找到这个豆包工作账号。');return a;
@@ -117,7 +120,7 @@ export async function createNativeServices({store,client,now=Date.now,bootstrapK
   reveal:id=>({key:keyFor(store.snapshot().keys,id).key}),
  };
  const date=()=>dayTime(new Date(now()));
- const ready=a=>routable(a,now())&&!a.verificationRestored&&!quarantined.has(a.id);
+ const ready=a=>routable(a,now())&&!a.verificationRestored&&!quarantined.has(a.id)&&(cooldown.get(a.id)||0)<=now();
  const exposed=(a,scheduler)=>{
   const attempt=scheduler.attempted[a.id],today=attempt?.day===date().day;
   return {id:a.id,name:a.alias||a.name,sourceName:a.name,alias:a.alias,
@@ -462,6 +465,8 @@ async function tick({signal}={}){
     if(signal?.aborted)throw e;
     if(e?.switchable!==true)throw e;
     last=e;
+    // 给刚失败的号挂冷却，别让它在下一轮又被选中。
+    cooldown.set(a.id,Date.now()+COOLDOWN_MS);
     // 瞬时失败：停一拍再换下一个号，避免同一个瞬间又撞上同一类抖动。
     await new Promise(r=>setTimeout(r,FAILOVER_DELAY_MS*round));
    }
