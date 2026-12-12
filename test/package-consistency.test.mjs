@@ -74,16 +74,18 @@ test('源文件均带 AGPL-3.0-only 的 SPDX 标识',async()=>{
  const {execSync}=await import('node:child_process');
  const code=execSync('git ls-files "*.mjs" "*.js" "*.css" "*.html" "*.sh" "*.cmd" "*.command" "*.yml" "*.md"',{cwd:root,encoding:'utf8'}).split('\n').filter(Boolean);
  const missing=[];
+ // 拆开字符串拼接，避免本文件被 REUSE 当成一条真实许可声明来解析。
+ const tag = 'SPDX-License-Identifier' + ': ' + 'AGPL-3.0-only';
  for(const f of code){
   if(/^(LICENSE|README\.md)$/.test(f)===false&&f.startsWith('LICENSES/'))continue;
   const t=await readFile(`${root}/${f}`,'utf8');
-  if(!t.includes('SPDX-License-Identifier: AGPL-3.0-only'))missing.push(f);
+  if(!t.includes(tag))missing.push(f);
  }
  assert.deepEqual(missing,[],'缺 SPDX 头的文件：'+missing.join(', '));
  const sidecar=['package.json','registry-entry.json'];
  for(const f of sidecar){
   assert(existsSync(`${root}/${f}.license`),f+'.license 缺失');
   const t=await readFile(`${root}/${f}.license`,'utf8');
-  assert(t.includes('SPDX-License-Identifier: AGPL-3.0-only'),f+'.license 内容不全');
+  assert(t.includes(tag),f+'.license 内容不全');
  }
 });

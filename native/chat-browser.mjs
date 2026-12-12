@@ -81,7 +81,7 @@ function startScript(payload,slot){
 
 // 一个浏览器实例，串行复用。
 export class ChatBrowser{
- constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=250,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
+ constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
 
  async ensure(){
   this.cancelIdle();
@@ -149,7 +149,7 @@ export class ChatBrowser{
    const stream=new ReadableStream({
     async start(controller){
      const encoder=new TextEncoder();let offset=0;
-     // 自适应轮询：无新内容时 25ms 起、×2 退避到 250ms 封顶；一有正文立即回 25ms。
+     // 自适应轮询：无新内容时 25ms 起、×2 退避到 100ms 封顶；一有正文立即回 25ms。
      // 原为恒定 sleep(250)：首字最多白等 250ms，整条流每秒只看 4 次。
      const t0=Date.now();let firstChunkAt=0,wait=Math.max(1,self.pollMinMs),polls=0;
      try{

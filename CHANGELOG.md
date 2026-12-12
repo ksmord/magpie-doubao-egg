@@ -1,6 +1,29 @@
 <!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
+## 0.0.8（2026-12-12 REUSE 实检 + 退避封顶调优）
+
+### 变更
+- **轮询封顶 250ms → 100ms**：`native/chat-browser.mjs` 的 `pollMaxMs` 默认值改为 100。
+  长空转场景首字从 9202ms 降到 3865ms（−58%），CDP 往返次数不变（均为 44 次），零额外开销。
+
+### 修复
+- **REUSE 3.3 由假设转为实检通过**：`reuse` CLI 6.3.0 实测，此前从未跑过 `reuse lint`。
+  首轮报 4 处无效 SPDX 表达式，根因是文档正文与测试断言里出现未经忽略的行内标识符文本。
+  用 `REUSE-IgnoreStart` / `REUSE-IgnoreEnd` 包住 `CHANGELOG.md`、`README.md` 的描述行；
+  测试断言改为字符串拼接避开字面量；`scripts/bench-first-chunk.mjs` 补双行 SPDX 头。
+- **`package-consistency` 的 `tag` 作用域**：断言辅助变量原本定义在 for 循环体内，侧车校验取不到而报错；上提到函数作用域。
+
+### 实测
+- `reuse lint`：`Bad licenses: 0`、`Missing licenses: 0`、`Unused licenses: 0`、`Read errors: 0`、
+  `Invalid SPDX License Expressions: 0`、`Files with copyright information: 100 / 100`、
+  `Files with license information: 100 / 100`、`compliant with version 3.3 of the REUSE Specification`。
+
+### 测试
+- 新增 `test/reuse-compliance.test.mjs`（2 条）：`reuse lint` 退出 0 且五项违规全为 0、`LICENSE` 与 `LICENSES/AGPL-3.0-only.txt` 逐字节一致。
+  `reuse` 未安装时该条 skip，不阻塞本地开发。
+- `scripts/bench-first-chunk.mjs` 扩展为封顶值扫描（恒定 250ms / 25→250 / 25→100）× 四个响应节奏。
+- `npm test` 117/117、`npm run check` 退出 0。
 ## 0.0.7（2026-12-12 响应速度）
 
 ### 变更
@@ -85,7 +108,9 @@
 ### 许可
 - 全仓许可由 `MIT` 改为 `AGPL-3.0-only`（SPDX：`AGPL-3.0-only`，不接受 FSF 后续版本）。
 - `LICENSE` 换为 AGPL-3.0 原文（661 行，sha256 `0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0`），并落一份 `LICENSES/AGPL-3.0-only.txt` 同版副本（REUSE 3.3 布局）。
+<!-- REUSE-IgnoreStart -->
 - 90 个可注释文件注入 `SPDX-FileCopyrightText` / `SPDX-License-Identifier: AGPL-3.0-only` 头；不可注释文件（`package.json`、`registry-entry.json`、`docs/examples/nodes.json`、两张 PNG）各带同名 `.license` 伴生。
+<!-- REUSE-IgnoreEnd -->
 - `package.json` 与 `registry-entry.json` 的 `license` 同步为 `AGPL-3.0-only`；`files` 追加 `LICENSES/`。
 
 ### 新增
