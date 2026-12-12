@@ -28,7 +28,7 @@ class CDP{
 }
 
 async function connect(port){
- for(let i=0;i<60;i++){
+ for(let i=0;i<200;i++){
   try{
    const r=await fetch(`http://127.0.0.1:${port}/json`);
    const list=await r.json();
@@ -39,7 +39,7 @@ async function connect(port){
     return new CDP(ws);
    }
   }catch{}
-  await sleep(250);
+  await sleep(Math.min(100, 5 * 2 ** Math.min(i, 5)));
  }
  throw new Error('浏览器调试端口未就绪');
 }
@@ -92,11 +92,17 @@ export class ChatBrowser{
   this.profile=await mkdtemp(join(tmpdir(),'dw-chat-'));
   this.proc=spawn(this.chromium,['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--remote-debugging-port='+this.port,'--user-data-dir='+this.profile,'--window-size=1280,900','--user-agent='+UA,'about:blank'],{stdio:['ignore','ignore','ignore'],detached:true});
   this.cdp=await connect(this.port);
-  await this.cdp.send('Page.enable');
-  await this.cdp.send('Runtime.enable');
-  await this.cdp.send('Network.enable');
-  await this.cdp.send('Network.setUserAgentOverride',{userAgent:UA,platform:'Win32'});
-  await this.cdp.send('Page.navigate',{url:CHAT_URL});
+  // Page / Runtime / Network 三个 enable 互不依赖，并行发；
+  // setUserAgentOverride 必须在 Network.enable 生效之后（同域命令有顺序约束），navigate 同理依赖 Page.enable。
+  await Promise.all([
+   this.cdp.send('Page.enable'),
+   this.cdp.send('Runtime.enable'),
+   this.cdp.send('Network.enable'),
+  ]);
+  await Promise.all([
+   this.cdp.send('Network.setUserAgentOverride',{userAgent:UA,platform:'Win32'}),
+   this.cdp.send('Page.navigate',{url:CHAT_URL}),
+  ]);
   // 原 sleep(6000) 硬睡：每次冷启白等 6 秒。改成就绪探测，探到即走，上限 readyWaitMs。
   await this.waitReady(this.readyWaitMs);
   this.ready=true;
@@ -122,7 +128,8 @@ export class ChatBrowser{
  async setCookies(cookieHeader){
   const pairs=cookiePairs(cookieHeader);
   if(!pairs.length)throw new Error('缺少登录 Cookie');
-  for(const c of pairs){try{await this.cdp.send('Network.setCookie',{name:c.name,value:c.value,domain:'.doubao.com',path:'/'});}catch{}}
+  // cookie 之间无依赖：并行发，账号多时不再逐条串行往返；单条失败不影响其他条（与旧行为一致）。
+  await Promise.all(pairs.map(c => this.cdp.send('Network.setCookie',{name:c.name,value:c.value,domain:'.doubao.com',path:'/'}).catch(()=>{})));
  }
 
  async chat(session,payload,{signal}={}){
