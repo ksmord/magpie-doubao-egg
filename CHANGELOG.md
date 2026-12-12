@@ -5,6 +5,9 @@
 ## 未发布（待发版时统一打版本号）
 
 ### 修复
+- **首字预算按账号串行叠加（最长 N×90s）**：`native/services.mjs` 原来每个账号各拿一份 90s 首字预算，3 个号都超时时最坏等 270 秒。  改为请求级共享预算 `REQUEST_FIRST_BYTE_MS=90000`：每轮取 `remaining=budgetDeadline-now()` 传给上游，  剩余量耗尽即收口；实测逐轮收窄 `[3000, 2557, 1712]`（注入 3000ms 预算）。
+- **冷却时钟与 `ready()` 不同源**：`cooldown.set(a.id, Date.now()+COOLDOWN_MS)` 用 `Date.now()`，  而 `ready()` 比较的是注入的 `now()`；两者不一致时冷却要么永不生效、要么永锁，导致换号链在注入时钟下退化成「只试一个号」。  统一改为 `now()+COOLDOWN_MS`。修复前实测只调用 1 次，修复后 3 次且预算递增收窄。
+- **首次换号前不停顿**：`FAILOVER_DELAY_MS*round` 在 `round=0` 时为 0，与「停一拍再换号」的注释相背。  改为 `*(round+1)`；实测首次换号间隔从 2ms 变为 402ms。
 - **浏览器代打路径没有首字截止**：`native/chat-browser.mjs` 原只有总超时 `timeoutMs`（600s），空转 90 秒也不判失败，  导致换号对浏览器通道形同虚设。新增 `firstByteMs=90000` 首字截止：到点仍无正文则抛 `504` 且 `transient=true`；  正文已开流后不再受此限（用 `firstChunkAt` 判定）。`0` 表示关闭。
 - **5xx 状态码被静默改成 502**：`native/protocol.mjs` 的 `normalizeProviderError` 把 `status` 硬编码为 502，`httpStatus` 只参与 `retryable` 判定，  所以所有账号都超时时用户看到的是 502，分不清「连接失败」与「超时无响应」。现改为 5xx 透传原码（502/503/504 各自保留），  并补 504 专属文案；`418`、`0`、`undefined` 等非 5xx 仍归 502。
 - **首包看门狗接线**：`native/doubao-client.mjs` 的 `request()` 原只声明 `firstByte` 未接入判定，  现改为可注入参数 `firstByteMs`（默认 90000），接独立 `AbortController` 只覆盖等响应头这一段；  超时抛 `504` 且 `transient=true`，进入既有 `switchable` 换号路径；响应头一到即 `clearTimeout`，正文流不受影响。
@@ -26,7 +29,8 @@
 ### 测试
 - 新增 `test/first-byte.test.mjs`（4 条）、`test/chat-browser-speed.test.mjs`（7 条）、`test/reuse-compliance.test.mjs`（2 条）。
 - 新增 `test/chat-browser-first-byte.test.mjs`（3 条）、`test/failover-first-byte-e2e.test.mjs`（3 条）、`test/protocol-status.test.mjs`（4 条）。
-- `npm test` 127/127、`npm run check` 退出 0。
+- 新增 `test/failover-budget.test.mjs`（3 条）：共享预算不叠加、首次换号必停一拍、预算逐轮收窄。
+- `npm test` 130/130、`npm run check` 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

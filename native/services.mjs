@@ -22,6 +22,8 @@ const RECHECK_LIMIT=1;
 // 瞬时失败换号：单个请求最多试几个号、每次之间等多久。
 const FAILOVER_LIMIT=3;
 const FAILOVER_DELAY_MS=400;
+// 一次请求的首字总预算：多个号轮流超时时共享这一份，避免 N×90s 串行叠加（3 号曾达 270s）。
+const REQUEST_FIRST_BYTE_MS=90000;
 // 豆包单模型上下文上限：128k tokens = 131072。
 const CONTEXT_LIMIT=131072;
 const digest=v=>createHash('sha256').update(v).digest('hex');
@@ -67,7 +69,7 @@ function backupRows(value){
  });
 }
 
-export async function createNativeServices({store,client,now=Date.now,bootstrapKey,chromeBin,checkinImpl}={}){
+export async function createNativeServices({store,client,now=Date.now,bootstrapKey,chromeBin,checkinImpl,firstByteBudgetMs=REQUEST_FIRST_BYTE_MS}={}){
  await store.mutate(d=>{
   if(!d.keys.some(k=>k.builtIn)){
    const key=readableKey(bootstrapKey)?bootstrapKey:freshKey();
@@ -414,7 +416,7 @@ async function tick({signal}={}){
   if(eligible.length&&eligible.every(a=>a.exhausted===true))throw fail(503,'该模型的账号额度均已耗尽，已自动轮空。','accounts_exhausted');
   throw fail(503,'该模型目前没有就绪的豆包工作账号。','no_available_account');
  }
- async function runOn(a,{body,signal,requestId,retest,account}){
+ async function runOn(a,{body,signal,requestId,retest,account,firstByteMs}){
   busy.add(a.id);
   return {a,async *stream(){
    let produced=false;
@@ -425,7 +427,7 @@ async function tick({signal}={}){
      // Reserve before sending. Interrupted/crashed probes remain paused.
      x.verificationRestored=false;x.state='needs_verification';
     });
-    for await(const delta of client.chat(a.session,body,{signal})){
+    for await(const delta of client.chat(a.session,body,{signal,firstByteMs})){
      signal?.throwIfAborted();
      // P3：usage 不占 produced，不影响空响判定；它是计登而非正文。
      if(delta?.usage&&typeof delta.usage==='object')yield {usage:delta.usage};
@@ -453,22 +455,29 @@ async function tick({signal}={}){
   if(retest){const a=select(body.model,{id,retest});yield* (await runOn(a,{body,signal,requestId,retest})).stream();return;}
   const tried=[];
   let last=null;
+  // 请求级首字预算：所有换号轮次共用，每轮取「剩余量」，用完就直接报最后一错，不再新开 90s。
+  const budgetStart=now(),budgetDeadline=budgetStart+firstByteBudgetMs;
   for(let round=0;round<FAILOVER_LIMIT;round++){
    let a;
    try{a=select(body.model,{exclude:tried});}
    catch(e){if(last&&!signal?.aborted)throw last;throw e;}
    tried.push(a.id);
    try{
-    yield* (await runOn(a,{body,signal,requestId,retest:false})).stream();
+    // 剩余预算不够一个最小可用窗口时，不再开新号（否则又白等一个满额预算）。
+    const remaining=budgetDeadline-now();
+    if(remaining<=0)throw last||fail(504,'豆包工作首字预算已耗尽。','first_byte_budget_exhausted');
+    yield* (await runOn(a,{body,signal,requestId,retest:false,firstByteMs:remaining})).stream();
     return;
    }catch(e){
     if(signal?.aborted)throw e;
     if(e?.switchable!==true)throw e;
     last=e;
     // 给刚失败的号挂冷却，别让它在下一轮又被选中。
-    cooldown.set(a.id,Date.now()+COOLDOWN_MS);
+    // 与 ready() 的 now() 同源：混用 Date.now() 会让冷却在注入时钟下失效或永锁。
+    cooldown.set(a.id,now()+COOLDOWN_MS);
     // 瞬时失败：停一拍再换下一个号，避免同一个瞬间又撞上同一类抖动。
-    await new Promise(r=>setTimeout(r,FAILOVER_DELAY_MS*round));
+    // round 从 0 起，用 (round+1) 保证第一次换号前也有停顿；否则「停一拍」只是注释。
+    await new Promise(r=>setTimeout(r,FAILOVER_DELAY_MS*(round+1)));
    }
   }
   throw last||fail(503,'该模型暂时没有可用账号。','no_available_account');
