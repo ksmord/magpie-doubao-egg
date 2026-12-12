@@ -21,6 +21,8 @@
 - **`package-consistency` 的 `tag` 作用域**：断言辅助变量原在 for 循环体内，侧车校验取不到而报错；已上提到函数作用域。
 
 ### 变更
+- **`readyWaitMs` 6000 → 12000**：真机三次实测 `ensure()` 5174 / 4412 / 5015ms，6000 上限只剩 826ms（13.7%）余量，  弱网或低端设备会顶上限而带着未就位签名器放行。现给约 2.3 倍余量；正常路径探到即返回，不受影响。
+- **真机冒烟默认启用**：`test/signer-live.test.mjs` 原先默认 skip，页面改版导致签名失效时无人发现。  现改为「本机有 chromium 即跑」，`DW_LIVE_CHROME=0` 显式跳过。全量从 145 pass + 1 skipped 变为 **146 pass + 0 skipped**。
 - **冷启三处串行改并行/退避**：`native/chat-browser.mjs` 的连接轮询原为恒定 `sleep(250)`，改为 5ms 起、×2、100ms 封顶的指数退避，  尝试次数 60→200 保持总窗口约 20s（原 15s），但前 300ms 探测频率高约 10 倍【实测】连接就绪后立即返回。- `Page.enable` / `Runtime.enable` / `Network.enable` 三路并行（原串行 3 次往返）；`Network.setUserAgentOverride` 与 `Page.navigate`   在 enable 生效后再并行。冷启 CDP 往返 5 轮 → 2 轮。- `setCookies` 改为 `Promise.all` 并行，单条失败仍不影响其他条；实测 8 条 cookie 总耗时 21.9ms（串行口径 8×10=80ms）【实测】。
 - **新增停滞上限 `stallMs`（默认 120000）**：`native/chat-browser.mjs` 原先只有首字截止与总超时 `timeoutMs=600000`，  首字出完后若页面卡死或上游挂起（`len` 长期不变），只能等满 600s 才以「响应超时」收场。  现在记录 `lastAt`（最后出字时刻），超过 `stallMs` 无新内容即抛 `504` + `transient=true`，可进换号；`0` 表示关闭。  参数经 `createDoubaoClient` → `createChatBrowser` → `startNative` 全链透传。
 - **正文切片合并为一次 CDP 调用**：`native/chat-browser.mjs` 原先每拍先探测 `{len,done,error,status}`，再有正文时单独发一次 `text.slice`，  每出一段正文要两次 CDP 往返，且正文被 `returnByValue` 序列化两次。改为单次 `Runtime.evaluate` 返回 `{len,done,error,status,patch}`，  `patch` 即本次增量。实测每出一次字少一次往返（第 2 拍出字 6→5，第 5 拍 9→8），首字耗时不退化。
@@ -47,7 +49,7 @@
 - 新增 `test/chat-browser-coldstart.test.mjs`（3 条）：cookie 并行不线性增长、探测间隔远快于 250ms、默认参数口径。
 - `test/chat-browser-coldstart.test.mjs` 追加 2 条：签名器未就位不得放行、表达式必须包含签名器判定。
 - `test/chat-browser-coldstart.test.mjs` 追加 1 条：`bdms` 在但 `frontierSign` 非函数时不得放行。
-- `npm test` 146（145 pass + 1 skipped）、`npm run check` 退出 0；真机冒烟另跑 `DW_LIVE_CHROME=1 npm test`。
+- `npm test` 146/146（含真机冒烟，0 skipped）、`npm run check` 退出 0。无浏览器环境用 `DW_LIVE_CHROME=0 npm test`。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

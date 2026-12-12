@@ -81,7 +81,7 @@ function startScript(payload,slot){
 
 // 一个浏览器实例，串行复用。
 export class ChatBrowser{
- constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,firstByteMs=90000,stallMs=120000,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.firstByteMs=firstByteMs;this.stallMs=stallMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
+ constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=12000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,firstByteMs=90000,stallMs=120000,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.firstByteMs=firstByteMs;this.stallMs=stallMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
 
  async ensure(){
   this.cancelIdle();
@@ -104,6 +104,7 @@ export class ChatBrowser{
    this.cdp.send('Page.navigate',{url:CHAT_URL}),
   ]);
   // 原 sleep(6000) 硬睡：每次冷启白等 6 秒。改成就绪探测，探到即走，上限 readyWaitMs。
+  // 真机三次实测 ensure 5174 / 4412 / 5015ms（含 connect + 页面加载 + 签名器就位），故上限取 12000 留约 2.3 倍余量。
   await this.waitReady(this.readyWaitMs);
   this.ready=true;
  }

@@ -14,9 +14,10 @@ const candidates = [
 ].filter(Boolean);
 
 const chromium = candidates.find(p => { try { return existsSync(p); } catch { return false; } });
-// 默认跳过：真机冒烟每次冷启约 4-8s，不放进默认全量；设 DW_LIVE_CHROME=1 启用。
-const enabled = process.env.DW_LIVE_CHROME === '1';
-const skip = !enabled ? '未设 DW_LIVE_CHROME=1' : (chromium ? false : '本机未找到 chromium');
+// 默认：本机有 chromium 就跑（签名器失效必须能被发现）；
+// DW_LIVE_CHROME=0 显式跳过（CI 无浏览器或想省 4-8s 时用）。
+const forcedOff = process.env.DW_LIVE_CHROME === '0';
+const skip = forcedOff ? 'DW_LIVE_CHROME=0' : (chromium ? false : '本机未找到 chromium');
 
 test('真机冒烟：chromium 冷启后 frontierSign 能产出 X-Bogus', {skip, timeout: 60000}, async () => {
   const cb = createChatBrowser({chromium, readyWaitMs: 20000});

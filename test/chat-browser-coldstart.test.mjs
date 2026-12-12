@@ -62,7 +62,7 @@ test('创建实例默认参数符合当前口径', () => {
   assert.equal(cb.pollMaxMs, 100);
   assert.equal(cb.firstByteMs, 90000);
   assert.equal(cb.stallMs, 120000);
-  assert.equal(cb.readyWaitMs, 6000);
+  assert.equal(cb.readyWaitMs, 12000);
   assert.equal(cb.navWaitMs, 5000);
 });
 
