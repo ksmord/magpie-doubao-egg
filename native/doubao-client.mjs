@@ -281,11 +281,14 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
   if(previous&&now()-previous.at<300000)return previous;
   const l=await launch(s,opts),bot=str(l.data?.assistant_bot_id||l.assistant_bot_id);
   if(!bot)throw fail(502,'豆包工作未返回助手信息。');
-  // 【实测 2026-12-12】brief_list 已废（710010202），改用 get_item_conf。
-  // item_ids 必须是字符串 item_id；传 model_type 或传空数组会返回空 item_list。
-  // 不传 item_ids 时上游返回该账号全部条目（实测 5 条），这是唯一稳定可用口径。
-  const raw=await request(s,'itemConf',{language_code:'zh',bot_id:bot},opts);
-  const models=parseCatalog(raw);
+  // 【实测 2026-12-12】目录接口全部失效：
+  //   brief_list      -> 710010202 common invalid param
+  //   get_item_conf   -> 710010702 system error（带 bot_id/item_ids 都一样）
+  // 唯一仍稳定返回模型清单的是 launch 的 data.model_list（实测 67 条），
+  // 每条形如 {name, model_type, model_name,...}，model_type 即 chat 的 model_item_key。
+  const ml=Array.isArray(l?.data?.model_list)?l.data.model_list:(Array.isArray(l?.model_list)?l.model_list:[]);
+  const models={};
+  for(const it of ml){const t=str(it?.model_type);if(!t)continue;models[t]={id:t,name:clean(it?.name)||t,modeId:'3',agentMode:1,deepThink:0,extra:{}};}
   if(!Object.keys(models).length)throw fail(502,'豆包工作模型目录为空或已变化。');
   const data={bot,models,at:now()};
   if(catalogs.size>=64)catalogs.delete(catalogs.keys().next().value);
@@ -342,12 +345,14 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
    const option={create_time_ms:at,need_create_conversation:true,conversation_init_option:{need_ack_conversation:true},
     need_deep_think:model.deepThink,is_audio:false,answer_with_suggest:false,tts_switch:false,is_regen:false,is_replace:false,
     unique_key:randomUUID(),start_seq:0,sse_recv_event_options:{support_chunk_delta:true},
+    support_lazy_fetch_stream:true,is_old_user:true,conversation_mode:2,
     recovery_option:{is_recovery:false,req_create_time_sec:Math.floor(at/1000),append_sse_event_scene:0},message_storage_type:0};
    const ext={use_deep_think:String(model.deepThink),sub_conv_firstmet_type:'1',commerce_credit_config_enable:'0'};
    if(model.agentMode||model.modeId){
     const extra=model.extra;
     Object.assign(option,{agent_mode:model.agentMode,model_config:{model_item_key:model.id,model_extra_params:extra},
-     aggregate_params:{mode_id:mode,model_item_key:model.id,agent_mode:String(model.agentMode),...(extra.provider_id?{provider_id:extra.provider_id}:{})}});
+     conversation_init_ext:{model_item_key:model.id,reasoning_effort:'0',mode_id:mode},
+     aggregate_params:{mention_skill_list:'[]',mention_plugin_list:'[]',mention_ext:'[{}]',conversation_mode:'2',mode_id:mode,model_item_key:model.id,agent_mode:String(model.agentMode),reasoning_effort:'0',...(extra.provider_id?{provider_id:extra.provider_id}:{})}});
     ext.agent_mode=String(model.agentMode);
     // 【实测 2026-12-11】general_task_param 会让上游返回「出了点问题，请稍后重试。」，
     // 该分支只属于桌面客户端沙箱任务；普通对话去掉它后 agent_mode:1 仍可正常出字。
