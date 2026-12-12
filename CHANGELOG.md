@@ -5,6 +5,7 @@
 ## 未发布（待发版时统一打版本号）
 
 ### 修复
+- **签名器主信号修正**（真机二次采样）：首次修复用 `fetch 是否已非原生` 作判定，真机采样发现 `fetch` 被包装发生在 `interactive`（约 600ms），  而 `window.bdms` 变 `object` 要等到 `complete`（约 900ms），判 `fetch` 会早约 300ms 放行。  现改为以 `typeof window.bdms==='object'` 为主信号，并要求 `readyState==='complete'`。
 - **`waitReady` 过早放行导致缺失 `a_bogus` 签名**（真机实测发现）：本机 Chromium 157.0.8103.78 上采样，  `document.readyState` 到 `interactive` 时 `window.fetch` 仍是原生 `[native code]`、`window.bdms` 为 `undefined`；  约 1s 后到 `complete` 才被签名器包装（`fetch` 被替换、`bdms` 变 `object`）。  原判定只看 `readyState`，冷启后可能立即发请求而缺失签名，撞风控 `710022004`。  现要求 `readyState===complete` 且 `fetch` 已非原生（签名器就位）才放行。真机验证：冷启 4139ms、`signed=true`、`bdms=object`。
 - **停滞换号会 N×120s 叠加**：`stallMs` 上线后，若所有账号都在「未出正文」阶段停住，会依次换号各等 120 秒，  3 个号即 360 秒【实测】。现与首字预算同构，新增请求级共享 `stallBudgetMs`（默认 120000）：  每轮传 `stallMs=min(剩余首字预算, 剩余停滞预算)`，实测逐轮收窄 `[3000, 2568, 1734]`。
 - **上游缩短已输出正文时静默卡死**：`native/chat-browser.mjs` 只判 `v.len>offset`，当页面把 `text` 改短（`v.len<offset`）时既不取字也不报错，  会一直退避轮询到 `timeoutMs`（600s）才以「响应超时」收场，错误原因完全误导。  现补 `v.len<offset` 检测，立即抛「豆包工作修订了已输出的内容。」，口径与 `doubao-stream.mjs` 的 `blocks()` 一致。
@@ -28,6 +29,7 @@
 - **首字预算两条通道统一**：`native/doubao-client.mjs` 把 `firstByteMs` 同时传给裸 fetch 看门狗与 `createChatBrowser`，阈值只有一份。
 
 ### 实测
+- **真机采样时间线（Chromium 157.0.8103.78，`scripts/probe-coldstart.mjs` 与临时采样脚本）**：`0ms loading / fetch 原生` → `600ms interactive / fetch 已包装 / bdms undefined` → `900ms complete / bdms object(frontierSign, init)`。修正后 `ensure()` 5172ms（比只判 fetch 多约 1s）。
 - **真机（Termux aarch64 + Chromium 157.0.8103.78）冷启实测**：`ensure()` 总耗时 4139ms；`Network.enable` 并行生效（`setCookie` 可用）；`setUserAgentOverride` 生效（页面 UA 含 `Windows NT`）；`waitReady` 等到 `complete` + 签名器就位才返回。脚本：`scripts/probe-coldstart.mjs`。
 - 封顶 250→100：长空转首字 9202ms → 3865ms（−58.3%），CDP 往返次数不变（44 次）。
 - 快响应首字 602ms → 26ms（−95.7%）；第 10 拍 2268ms → 792ms（−65.0%）。

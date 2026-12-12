@@ -115,10 +115,12 @@ export class ChatBrowser{
   const deadline=Date.now()+maxMs;
   while(Date.now()<deadline){
    try{
-    // 真机实测【2026-12-12】：readyState 到 interactive 时 window.fetch 仍是原生 [native code]、window.bdms 为 undefined；
-    // 约 1s 后到 complete 才被签名器包装（fetch 被替换、bdms 变 object）。
-    // 只判 readyState 会过早发请求，缺失 a_bogus 签名而撞风控 710022004。故要求两者同时就位。
-    const r=await this.cdp.send('Runtime.evaluate',{expression:"(()=>{const ready=document.readyState==='complete';const signed=typeof window.fetch==='function'&&!String(window.fetch).includes('[native code]');return ready&&signed?1:0;})()",returnByValue:true});
+    // 真机采样【2026-12-12，本机 Chromium 157.0.8103.78】：
+    //   0ms     loading      fetch 原生 [native code]   bdms undefined
+    //   600ms   interactive  fetch 已被包装(fetchLen 92)  bdms undefined
+    //   900ms   complete     fetch 已被包装(fetchLen 40)  bdms object（frontierSign / init）
+    // 结论：判 fetch 是否被包装会早约 300ms 放行；以 bdms 就位为主信号，更贴近「签名能力可用」。
+    const r=await this.cdp.send('Runtime.evaluate',{expression:"(()=>{const ready=document.readyState==='complete';const signer=typeof window.bdms==='object'&&window.bdms!==null;return ready&&signer?1:0;})()",returnByValue:true});
     if(r?.result?.value===1)return;
    }catch{}
    await sleep(this.pollMinMs);

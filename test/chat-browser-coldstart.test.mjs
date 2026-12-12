@@ -66,7 +66,7 @@ test('创建实例默认参数符合当前口径', () => {
   assert.equal(cb.navWaitMs, 5000);
 });
 
-test('waitReady 要求签名器就位：只有 readyState=complete 但 fetch 仍是原生时不得放行', async () => {
+test('waitReady 要求签名器就位：readyState 到 complete 但 bdms 未就位时不得放行', async () => {
   const cb = createChatBrowser({chromium: '/bin/true', pollMinMs: 5});
   cb.ready = true;
   let n = 0;
@@ -76,7 +76,7 @@ test('waitReady 要求签名器就位：只有 readyState=complete 但 fetch 仍
       const expr = String(params.expression || '');
       if (!expr.includes('readyState')) return {};
       n++;
-      // 前两拍：页面已 complete 但签名器未装（fetch 还是 [native code]）-> 必须返回 0
+      // 前两拍：页面已 complete 但 bdms 仍是 undefined -> 必须返回 0
       // 第三拍起：签名器就位 -> 返回 1
       return {result: {value: n >= 3 ? 1 : 0}};
     }
@@ -101,6 +101,7 @@ test('waitReady 表达式包含签名器判定（防止退回只判 readyState�
   };
   await cb.waitReady(500);
   assert.ok(captured.includes('readyState'), '应判 readyState');
-  assert.ok(captured.includes('native code'), '应判签名器是否替换了原生 fetch');
-  assert.ok(captured.includes('window.bdms') || captured.includes('fetch'), '应涉及签名器信号');
+  // 真机实测：fetch 被包装早于 bdms 就位约 300ms，故必须以 bdms 为主信号。
+  assert.ok(captured.includes('window.bdms'), '应以 window.bdms 为签名器主信号');
+  assert.ok(captured.includes("readyState==='complete'"), '应要求 readyState 到 complete');
 });
