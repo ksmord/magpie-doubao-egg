@@ -81,7 +81,7 @@ function startScript(payload,slot){
 
 // 一个浏览器实例，串行复用。
 export class ChatBrowser{
- constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
+ constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=100,firstByteMs=90000,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.firstByteMs=firstByteMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
 
  async ensure(){
   this.cancelIdle();
@@ -156,6 +156,10 @@ export class ChatBrowser{
       for(;;){
        if(signal?.aborted)throw new Error('已取消');
        if(Date.now()>deadline)throw new Error('豆包工作响应超时');
+       // 首字截止：到点仍无正文则判瞬时失败，让上层换号；正文已开流后不再受此限。
+       if(!firstChunkAt&&self.firstByteMs>0&&Date.now()-t0>self.firstByteMs){
+        throw Object.assign(new Error('豆包工作 '+Math.round(self.firstByteMs/1000)+' 秒内没有回出首字，判为瞬时失败。'),{status:504,transient:true});
+       }
        const st=await self.cdp.send('Runtime.evaluate',{expression:`(window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}])?{len:window.__dwChats[${JSON.stringify(slot)}].text.length,done:window.__dwChats[${JSON.stringify(slot)}].done,error:window.__dwChats[${JSON.stringify(slot)}].error,status:window.__dwChats[${JSON.stringify(slot)}].status}:null`,returnByValue:true});
        const v=st?.result?.value;
        if(!v)throw new Error('浏览器页面已丢失请求状态');

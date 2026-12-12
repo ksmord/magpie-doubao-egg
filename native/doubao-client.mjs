@@ -214,7 +214,8 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
  // Only fixed Doubao endpoints are reachable; redirects are never followed.
  const catalogs=new Map();
  const useBrowser=!!injectedChatBrowser||!!chromium;
- const chatBrowser=useBrowser?(injectedChatBrowser||createChatBrowser({chromium})):null;
+ // 两条通道共用同一首字上限：裸 fetch 用看门狗，浏览器代打用 firstByteMs 截止。
+ const chatBrowser=useBrowser?(injectedChatBrowser||createChatBrowser({chromium,firstByteMs})):null;
  async function request(s,route,data,{signal}={}){
   const method=route==='identity'?'GET':'POST';
   // chat 拆两段：首包 firstByteMs（默认 90s）内必须回来，否则立刻判瞬时失败去换号；整条流仍给 600s。

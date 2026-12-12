@@ -5,6 +5,8 @@
 ## 未发布（待发版时统一打版本号）
 
 ### 修复
+- **浏览器代打路径没有首字截止**：`native/chat-browser.mjs` 原只有总超时 `timeoutMs`（600s），空转 90 秒也不判失败，  导致换号对浏览器通道形同虚设。新增 `firstByteMs=90000` 首字截止：到点仍无正文则抛 `504` 且 `transient=true`；  正文已开流后不再受此限（用 `firstChunkAt` 判定）。`0` 表示关闭。
+- **5xx 状态码被静默改成 502**：`native/protocol.mjs` 的 `normalizeProviderError` 把 `status` 硬编码为 502，`httpStatus` 只参与 `retryable` 判定，  所以所有账号都超时时用户看到的是 502，分不清「连接失败」与「超时无响应」。现改为 5xx 透传原码（502/503/504 各自保留），  并补 504 专属文案；`418`、`0`、`undefined` 等非 5xx 仍归 502。
 - **首包看门狗接线**：`native/doubao-client.mjs` 的 `request()` 原只声明 `firstByte` 未接入判定，  现改为可注入参数 `firstByteMs`（默认 90000），接独立 `AbortController` 只覆盖等响应头这一段；  超时抛 `504` 且 `transient=true`，进入既有 `switchable` 换号路径；响应头一到即 `clearTimeout`，正文流不受影响。
 - **失败号冷却**：`native/services.mjs` 换号前写 `cooldown`（`COOLDOWN_MS=2000`），避免同一轮复用刚失败的号。
 - **REUSE 3.3 实检通过**：`reuse` 6.3.0 实测零违规。修复 4 处无效 SPDX 表达式：  `CHANGELOG.md`、`README.md` 正文用 `REUSE-IgnoreStart`/`REUSE-IgnoreEnd` 包住；  `test/package-consistency.test.mjs` 两处断言改为字符串拼接；`scripts/bench-first-chunk.mjs` 补 SPDX 头。
@@ -14,6 +16,7 @@
 - **冷启与重建不再硬睡**：`native/chat-browser.mjs` 的 `sleep(6000)`/`sleep(5000)` 改为 `waitReady(maxMs)` 轮询 `document.readyState`，  就绪即返回（`readyWaitMs=6000`、`navWaitMs=5000`）。
 - **稳态轮询自适应**：恒定 `sleep(250)` 改为 `pollMinMs=25` 起步、无新内容 ×2 退避、`pollMaxMs=100` 封顶，有正文立即回 25ms。
 - **新增计时探针 `onTiming`**：`first-chunk` 与 `stream-done` 两段回调，未注入时零开销。
+- **首字预算两条通道统一**：`native/doubao-client.mjs` 把 `firstByteMs` 同时传给裸 fetch 看门狗与 `createChatBrowser`，阈值只有一份。
 
 ### 实测
 - 封顶 250→100：长空转首字 9202ms → 3865ms（−58.3%），CDP 往返次数不变（44 次）。
@@ -22,7 +25,8 @@
 
 ### 测试
 - 新增 `test/first-byte.test.mjs`（4 条）、`test/chat-browser-speed.test.mjs`（7 条）、`test/reuse-compliance.test.mjs`（2 条）。
-- `npm test` 117/117、`npm run check` 退出 0。
+- 新增 `test/chat-browser-first-byte.test.mjs`（3 条）、`test/failover-first-byte-e2e.test.mjs`（3 条）、`test/protocol-status.test.mjs`（4 条）。
+- `npm test` 127/127、`npm run check` 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 
