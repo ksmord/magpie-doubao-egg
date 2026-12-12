@@ -5,6 +5,7 @@
 ## 未发布（待发版时统一打版本号）
 
 ### 修复
+- **签名器判定精确到 `frontierSign`**（真机探针）：`window.bdms` 仅含两个键 `frontierSign` / `init`，  且 `frontierSign` 是函数（arity 1），其返回值形如 `{"X-Bogus": ...}` —— 即真正的签名入口。  主信号由「`bdms` 是 object」收紧为「`bdms.frontierSign` 是 function」，防止前端改名/降级时误放行。  真机复测 `ensure()` 4112ms。
 - **签名器主信号修正**（真机二次采样）：首次修复用 `fetch 是否已非原生` 作判定，真机采样发现 `fetch` 被包装发生在 `interactive`（约 600ms），  而 `window.bdms` 变 `object` 要等到 `complete`（约 900ms），判 `fetch` 会早约 300ms 放行。  现改为以 `typeof window.bdms==='object'` 为主信号，并要求 `readyState==='complete'`。
 - **`waitReady` 过早放行导致缺失 `a_bogus` 签名**（真机实测发现）：本机 Chromium 157.0.8103.78 上采样，  `document.readyState` 到 `interactive` 时 `window.fetch` 仍是原生 `[native code]`、`window.bdms` 为 `undefined`；  约 1s 后到 `complete` 才被签名器包装（`fetch` 被替换、`bdms` 变 `object`）。  原判定只看 `readyState`，冷启后可能立即发请求而缺失签名，撞风控 `710022004`。  现要求 `readyState===complete` 且 `fetch` 已非原生（签名器就位）才放行。真机验证：冷启 4139ms、`signed=true`、`bdms=object`。
 - **停滞换号会 N×120s 叠加**：`stallMs` 上线后，若所有账号都在「未出正文」阶段停住，会依次换号各等 120 秒，  3 个号即 360 秒【实测】。现与首字预算同构，新增请求级共享 `stallBudgetMs`（默认 120000）：  每轮传 `stallMs=min(剩余首字预算, 剩余停滞预算)`，实测逐轮收窄 `[3000, 2568, 1734]`。
@@ -44,7 +45,8 @@
 - 新增 `test/stall-failover.test.mjs`（3 条）：已出正文后停滞不换号、未出正文停滞最多试 3 次、停滞预算逐轮收窄。
 - 新增 `test/chat-browser-coldstart.test.mjs`（3 条）：cookie 并行不线性增长、探测间隔远快于 250ms、默认参数口径。
 - `test/chat-browser-coldstart.test.mjs` 追加 2 条：签名器未就位不得放行、表达式必须包含签名器判定。
-- `npm test` 144/144、`npm run check` 退出 0。
+- `test/chat-browser-coldstart.test.mjs` 追加 1 条：`bdms` 在但 `frontierSign` 非函数时不得放行。
+- `npm test` 145/145、`npm run check` 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 

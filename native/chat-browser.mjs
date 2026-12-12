@@ -120,7 +120,8 @@ export class ChatBrowser{
     //   600ms   interactive  fetch 已被包装(fetchLen 92)  bdms undefined
     //   900ms   complete     fetch 已被包装(fetchLen 40)  bdms object（frontierSign / init）
     // 结论：判 fetch 是否被包装会早约 300ms 放行；以 bdms 就位为主信号，更贴近「签名能力可用」。
-    const r=await this.cdp.send('Runtime.evaluate',{expression:"(()=>{const ready=document.readyState==='complete';const signer=typeof window.bdms==='object'&&window.bdms!==null;return ready&&signer?1:0;})()",returnByValue:true});
+    // 进一步真机探针：bdms 只有两个键 frontierSign / init，且 frontierSign 是函数（arity 1），其返回值含 X-Bogus —— 即真正的签名入口。故主信号精确到 typeof bdms.frontierSign==='function'。
+    const r=await this.cdp.send('Runtime.evaluate',{expression:"(()=>{const ready=document.readyState==='complete';const b=window.bdms;const signer=!!b&&typeof b==='object'&&typeof b.frontierSign==='function';return ready&&signer?1:0;})()",returnByValue:true});
     if(r?.result?.value===1)return;
    }catch{}
    await sleep(this.pollMinMs);

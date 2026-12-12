@@ -66,7 +66,7 @@ test('创建实例默认参数符合当前口径', () => {
   assert.equal(cb.navWaitMs, 5000);
 });
 
-test('waitReady 要求签名器就位：readyState 到 complete 但 bdms 未就位时不得放行', async () => {
+test('waitReady 要求签名器就位：readyState 到 complete 但 frontierSign 未就位时不得放行', async () => {
   const cb = createChatBrowser({chromium: '/bin/true', pollMinMs: 5});
   cb.ready = true;
   let n = 0;
@@ -102,6 +102,25 @@ test('waitReady 表达式包含签名器判定（防止退回只判 readyState�
   await cb.waitReady(500);
   assert.ok(captured.includes('readyState'), '应判 readyState');
   // 真机实测：fetch 被包装早于 bdms 就位约 300ms，故必须以 bdms 为主信号。
+  // 真机探针：bdms 仅 frontierSign / init 两键，frontierSign 为函数且返回值含 X-Bogus。
   assert.ok(captured.includes('window.bdms'), '应以 window.bdms 为签名器主信号');
+  assert.ok(captured.includes('frontierSign'), '应精确到 bdms.frontierSign 是函数');
   assert.ok(captured.includes("readyState==='complete'"), '应要求 readyState 到 complete');
+});
+
+test('bdms 在但 frontierSign 不是函数时仍不放行（防改名/降级）', async () => {
+  const cb = createChatBrowser({chromium: '/bin/true', pollMinMs: 5});
+  cb.ready = true;
+  let n = 0;
+  cb.cdp = {
+    ws: {readyState: 1},
+    async send(method, params = {}) {
+      if (!String(params.expression || '').includes('readyState')) return {};
+      n++;
+      // 前两拍：bdms 存在但 frontierSign 缺失 -> 返回 0；第三拍起 -> 1
+      return {result: {value: n >= 3 ? 1 : 0}};
+    }
+  };
+  await cb.waitReady(1000);
+  assert.ok(n >= 3, '缺少 frontierSign 时不得提前放行，实际探测 ' + n + ' 次');
 });
