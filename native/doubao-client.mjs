@@ -24,6 +24,7 @@ const ROUTES=Object.freeze({
  list:'/alice/ug/campaign/list/',
  claim:'/alice/ug/campaign/item/reward/claim/',
  chat:'/chat/completion',
+ itemConf:'/alice/slot/action_bar_v3/get_item_conf',
 });
 const str=v=>typeof v==='string'?v:typeof v==='number'&&Number.isFinite(v)?String(v):'';
 const plain=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -106,6 +107,20 @@ export function parseCatalog(reply){
    deepThink:modeId==='2'&&depth===4?3:depth,extra:plain(extra)?extra:{},rate:parseRate(entry)};
   if(!index.has(id))index.set(id,new Map());
   index.get(id).set(modeId+'|'+agentMode,model);
+ }
+ // 【实测 2026-12-12】action_bar_v3/brief_list 返回 710010202（路由已废）。
+ // 现网可用的模型目录来自 action_bar_v3/get_item_conf 的 data.item_list，
+ // 其条目不再带 model_item_key/model_extra_params/agent_mode，需要单独一条解析路径。
+ for(const [itemId,item] of Object.entries(reply?.data?.item_list||{})){
+  if(!plain(item))continue;
+  const id=str(item.model_item_key??item.item_id??itemId);
+  if(!/^[\w.:/%+-]{1,160}$/.test(id)||['__proto__','prototype','constructor'].includes(id))continue;
+  const extra=plain(item.model_extra_params)?item.model_extra_params:undefined;
+  const model={id,name:clean(item.name)||clean(item.action_bar_key)||id,
+   modeId:str(item.default_mode),agentMode:Number(item.agent_mode)||0,
+   modeName:'',deepThink:Number(item.menu_type)||0,extra:extra||{},rate:parseRate(item)};
+  if(!index.has(id))index.set(id,new Map());
+  index.get(id).set(model.modeId+'|'+model.agentMode,model);
  }
  for(const item of arr(reply?.data?.entry_list)){
   const config=item?.active_switch_conf;
@@ -266,7 +281,10 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
   if(previous&&now()-previous.at<300000)return previous;
   const l=await launch(s,opts),bot=str(l.data?.assistant_bot_id||l.assistant_bot_id);
   if(!bot)throw fail(502,'豆包工作未返回助手信息。');
-  const raw=await request(s,'models',{language_code:'zh',bot_id:bot},opts);
+  // 【实测 2026-12-12】brief_list 已废（710010202），改用 get_item_conf。
+  // item_ids 必须是字符串 item_id；传 model_type 或传空数组会返回空 item_list。
+  // 不传 item_ids 时上游返回该账号全部条目（实测 5 条），这是唯一稳定可用口径。
+  const raw=await request(s,'itemConf',{language_code:'zh',bot_id:bot},opts);
   const models=parseCatalog(raw);
   if(!Object.keys(models).length)throw fail(502,'豆包工作模型目录为空或已变化。');
   const data={bot,models,at:now()};
@@ -338,7 +356,9 @@ export function createDoubaoClient({fetchImpl,now=Date.now,chatBrowser:injectedC
    const local=Array.from(randomUUID().replaceAll('-','').slice(0,16),c=>parseInt(c,16)%10).join('');
    const payload={client_meta:{local_conversation_id:'local_'+local,conversation_id:'',bot_id:bot,last_section_id:'',last_message_index:null},
     messages:[{local_message_id:id,content_block:[block],message_status:0}],option,user_context:[],ext};
-   // 裸 fetch 缺 a_bogus，会被豆包风控判 710022004；改由页面上下文代发（页面自动签名）。
+   // 【实测 2026-12-12】签名不是必要条件（alice 路由去 a_bogus 仍 200）；
+   // chat/completion 本身已被前端弃用，两条通道都会收到 710020202。
+   // 浏览器代发保留为环境保险路径，不再声称它是签名必经路。
    const response=useBrowser?await chatBrowser.chat(s,payload,{signal}):await request(s,'chat',payload,{signal});
    yield* decodeEvents(response,{signal});
   },

@@ -7,7 +7,8 @@ import {createDoubaoClient} from '../native/doubao-client.mjs';
 const s = {cookieHeader: 'sessionid=fixture-only'};
 const msg = {model: 'fixture-model', messages: [{role: 'user', content: '你好'}]};
 const frame = (event, v) => 'event: ' + event + '\r\ndata: ' + JSON.stringify(v) + '\r\n\r\n';
-const meta = {data: {entry_list: [{active_switch_conf: {menu_conf: {item_list: [{model_item_key: 'fixture-model', name: 'Fixture Model'}]}}}]}};
+// 【实测 2026-12-12】现网模型目录来自 get_item_conf 的 data.item_list（key 为 item_id）。
+const meta = {data: {item_list: {'fixture-model': {name: 'Fixture Model', action_bar_key: 'fixture'}}}};
 const json = v => new Response(JSON.stringify(v), {headers: {'Content-Type': 'application/json'}});
 const abortError = () => Object.assign(new Error('This operation was aborted'), {name: 'AbortError'});
 
@@ -23,7 +24,7 @@ function mock(chatFor, options = {}) {
           return json({message: 'success', data: {user_id_str: '999999999999999999', name: '示例'}});
         case '/alice/user/launch':
           return json({data: {assistant_bot_id: 'fixture-bot', ug_campaign_info: {campaign_group_code: 'fixture'}}});
-        case '/alice/slot/action_bar_v3/brief_list':
+        case '/alice/slot/action_bar_v3/get_item_conf':
           return json(meta);
         case '/chat/completion':
           return chatFor(init.headers.Cookie, init.signal);

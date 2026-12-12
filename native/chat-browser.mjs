@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // native/chat-browser.mjs —— 浏览器代打 chat/completion（a_bogus 由页面自身签名）
 //
-// 背景【实测 2026-12-11】：裸 fetch 调 https://www.doubao.com/chat/completion 一律
-// 返回 710022004（decision.type=verify / subtype=semantic_reasoning），而同一份 cookie
-// 在真浏览器页面上下文里用 window.fetch 调同一接口返回 200 + SSE_ACK。
-// 原因：页面把 window.fetch / XHR 包了一层 bdms 签名器，自动补 a_bogus；Node 侧复刻不了。
-// 所以这里用 headless chromium + CDP，把请求放进页面上下文发出，再把 SSE 桥回 Node。
+// 【实测 2026-12-12 更正旧结论】三条均为真机可复现：
+// 1) alice 路由删掉 a_bogus 仍返回 200 + 真实数据（236ms），签名不是必要条件；
+// 2) 页面上下文自动签名后发 chat/completion 同样返回 710020202（common invalid param）；
+// 3) 页面 UI 真实发送后 26 条 POST 中零命中 chat/completion，该路由已被前端弃用。
+// 结论：浏览器代发是保留能力，不是唯一可用通道。
 //
 // 设计：单个浏览器实例串行复用；每个 chat 在 page 里跑一个异步任务，把收到的文本
 // 累积到 window.__dwChat.text，Node 侧轮询切片，转成 ReadableStream 交给 decodeEvents。

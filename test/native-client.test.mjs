@@ -11,7 +11,8 @@ test('710022004 与额度、普通限流分开，错误不回显上游凭据',()
 import {createDoubaoClient} from '../native/doubao-client.mjs';
 const s={cookieHeader:'sessionid=fixture-only'};
 const frame=(event,v)=>'event: '+event+'\r\ndata: '+JSON.stringify(v)+'\r\n\r\n';
-const meta={data:{entry_list:[{active_switch_conf:{menu_conf:{item_list:[{model_item_key:'fixture-model',name:'Fixture Model'}]}}}]}};
+// 【实测 2026-12-12】现网目录来自 get_item_conf 的 data.item_list（key 为 item_id）。
+const meta={data:{item_list:{'fixture-model':{name:'Fixture Model',action_bar_key:'fixture'}}}};
 const reply=v=>new Response(JSON.stringify(v),{headers:{'Content-Type':'application/json'}});
 function mock(chat){
  const seen=[];
@@ -23,7 +24,7 @@ function mock(chat){
    case '/passport/account/info/v2/':
     assert.equal(options.method,'GET');return reply({message:'success',data:{user_id_str:'999999999999999999',name:'示例'}});
    case '/alice/user/launch':return reply({data:{assistant_bot_id:'fixture-bot',ug_campaign_info:{campaign_group_code:'fixture'}}});
-   case '/alice/slot/action_bar_v3/brief_list':return reply(meta);
+   case '/alice/slot/action_bar_v3/get_item_conf':return reply(meta);
    case '/chat/completion':
     assert.equal(JSON.parse(options.body).client_meta.bot_id,'fixture-bot');return chat();
    default:throw Error('unexpected path');
@@ -41,7 +42,7 @@ test('自有豆包适配器固定 HTTPS 目的地；保留身份字符串与 UTF
  assert.deepEqual(await client.identity(s),{identity:'999999999999999999:0',name:'示例'});
  assert.deepEqual(await client.models(s),['fixture-model']);
  assert.deepEqual(await consume(client.chat(s,msg)),[{content:'你好'}]);
- assert.deepEqual(seen,['/passport/account/info/v2/','/alice/user/launch','/alice/slot/action_bar_v3/brief_list','/chat/completion']);
+ assert.deepEqual(seen,['/passport/account/info/v2/','/alice/user/launch','/alice/slot/action_bar_v3/get_item_conf','/chat/completion']);
 });
 test('上游 JSON、SSE 验证错误均保留代码，断流不被当成正常完成',async()=>{
  const options={headers:{'Content-Type':'text/event-stream'}};
