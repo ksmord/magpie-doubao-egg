@@ -65,3 +65,42 @@ test('创建实例默认参数符合当前口径', () => {
   assert.equal(cb.readyWaitMs, 6000);
   assert.equal(cb.navWaitMs, 5000);
 });
+
+test('waitReady 要求签名器就位：只有 readyState=complete 但 fetch 仍是原生时不得放行', async () => {
+  const cb = createChatBrowser({chromium: '/bin/true', pollMinMs: 5});
+  cb.ready = true;
+  let n = 0;
+  cb.cdp = {
+    ws: {readyState: 1},
+    async send(method, params = {}) {
+      const expr = String(params.expression || '');
+      if (!expr.includes('readyState')) return {};
+      n++;
+      // 前两拍：页面已 complete 但签名器未装（fetch 还是 [native code]）-> 必须返回 0
+      // 第三拍起：签名器就位 -> 返回 1
+      return {result: {value: n >= 3 ? 1 : 0}};
+    }
+  };
+  const t0 = Date.now();
+  await cb.waitReady(2000);
+  const cost = Date.now() - t0;
+  assert.ok(n >= 3, '必须多探几拍，实际探测 ' + n + ' 次');
+  assert.ok(cost < 200, '应很快收敛，实测 ' + cost + 'ms');
+});
+
+test('waitReady 表达式包含签名器判定（防止退回只判 readyState）', async () => {
+  const cb = createChatBrowser({chromium: '/bin/true'});
+  cb.ready = true;
+  let captured = '';
+  cb.cdp = {
+    ws: {readyState: 1},
+    async send(method, params = {}) {
+      captured = String(params.expression || '');
+      return {result: {value: 1}};
+    }
+  };
+  await cb.waitReady(500);
+  assert.ok(captured.includes('readyState'), '应判 readyState');
+  assert.ok(captured.includes('native code'), '应判签名器是否替换了原生 fetch');
+  assert.ok(captured.includes('window.bdms') || captured.includes('fetch'), '应涉及签名器信号');
+});
