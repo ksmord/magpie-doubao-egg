@@ -16,7 +16,6 @@ function fakeCdp(onPoll) {
       const expr = String(params.expression || '');
       if (expr.includes('readyState')) return {result: {value: 1}};
       if (expr.includes('len:')) return {result: {value: onPoll(++polls)}};
-      if (expr.includes('.text.slice(')) return {result: {value: ''}};
       return {result: {value: true}};
     }
   };
@@ -37,7 +36,7 @@ async function drain(res) {
 
 test('浏览器路径：首字截止到点抛 504 且带 transient', async () => {
   // 永远没内容，firstByteMs 极短。
-  const cb = make({firstByteMs: 30, pollMinMs: 5, pollMaxMs: 5}, () => ({len: 0, done: false, error: null, status: 0}));
+  const cb = make({firstByteMs: 30, pollMinMs: 5, pollMaxMs: 5}, () => ({len: 0, done: false, error: null, status: 0, patch: ''}));
   const res = await cb.chat(cookie, {q: 1});
   const err = await drain(res).then(() => null, e => e);
   assert.ok(err, '必须抛错');
@@ -49,14 +48,13 @@ test('浏览器路径：首字截止到点抛 504 且带 transient', async () =>
 test('浏览器路径：已出字之后不再受首字截止影响', async () => {
   // 第 2 拍出字，之后长停（超过 firstByteMs）才收尾；应正常完成，不得判 504。
   const cb = make({firstByteMs: 40, pollMinMs: 5, pollMaxMs: 5}, n => {
-    if (n <= 2) return {len: n >= 2 ? 2 : 0, done: false, error: null, status: 0};
-    if (n < 12) return {len: 2, done: false, error: null, status: 0};
-    return {len: 2, done: true, error: null, status: 0};
+    if (n <= 2) return {len: n >= 2 ? 2 : 0, done: false, error: null, status: 0, patch: n >= 2 ? 'ab' : ''};
+    if (n < 12) return {len: 2, done: false, error: null, status: 0, patch: ''};
+    return {len: 2, done: true, error: null, status: 0, patch: ''};
   });
   // slice 恒返回空会让 offset 不前进；这里用真实两字符。
   cb.cdp.send = ((orig) => async (method, params = {}) => {
     const expr = String(params.expression || '');
-    if (expr.includes('.text.slice(')) return {result: {value: 'ab'}};
     return orig(method, params);
   })(cb.cdp.send.bind(cb.cdp));
 
@@ -67,12 +65,11 @@ test('浏览器路径：已出字之后不再受首字截止影响', async () =>
 
 test('浏览器路径：firstByteMs=0 表示关闭该判定', async () => {
   const cb = make({firstByteMs: 0, pollMinMs: 5, pollMaxMs: 5}, n => {
-    if (n < 6) return {len: 0, done: false, error: null, status: 0};
-    return {len: 2, done: true, error: null, status: 0};
+    if (n < 6) return {len: 0, done: false, error: null, status: 0, patch: ''};
+    return {len: 2, done: true, error: null, status: 0, patch: ''};
   });
   cb.cdp.send = ((orig) => async (method, params = {}) => {
     const expr = String(params.expression || '');
-    if (expr.includes('.text.slice(')) return {result: {value: 'ok'}};
     return orig(method, params);
   })(cb.cdp.send.bind(cb.cdp));
   const res = await cb.chat(cookie, {q: 1});

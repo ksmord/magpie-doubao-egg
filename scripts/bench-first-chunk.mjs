@@ -20,9 +20,8 @@ function makeCdp({readyAtPoll}) {
       if (expr.includes('len:')) {
         polls++;
         const on = polls >= readyAtPoll;
-        return {result: {value: {len: on ? 8 : 0, done: on, error: null, status: 0}}};
+        return {result: {value: {len: on ? 8 : 0, done: on, error: null, status: 0, patch: on ? 'benchmark' : ''}}};
       }
-      if (expr.includes('.text.slice(')) return {result: {value: 'benchmark'}};
       return {result: {value: true}};
     }
   };

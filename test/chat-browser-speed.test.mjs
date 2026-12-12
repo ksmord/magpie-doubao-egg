@@ -26,6 +26,10 @@ function ready(handlers, opts = {}) {
   return cb;
 }
 
+// 合并保真：页面现在一次调用返回 {len,done,error,status,patch}。
+// 假 CDP 只需给出正文片段，这里补上 patch 字段（长度即 len 的一致性由调用点自己保证）。
+const withPatch = (v, text = '') => ({...v, patch: text});
+
 const cookie = {cookieHeader: 'sessionid=fixture-only'};
 const frameText = s => s;
 
@@ -69,9 +73,8 @@ test('会话首次进入：导航后走就绪探测，不再 sleep(5000)', async
       if (expr.includes('readyState')) return {result: {value: 1}};
       if (expr.includes('__dwChats[') && expr.includes('len:')) {
         polls++;
-        return {result: {value: {len: polls > 1 ? 3 : 0, done: polls > 1, error: null, status: 0}}};
+        return {result: {value: {len: polls > 1 ? 3 : 0, done: polls > 1, error: null, status: 0, patch: polls > 1 ? 'abc' : ''}}};
       }
-      if (expr.includes('.text.slice(')) return {result: {value: 'abc'}};
       return {result: {value: true}};
     }
   }, {navWaitMs: 5000, pollMinMs: 5, pollMaxMs: 5});
@@ -99,9 +102,8 @@ test('计时探针：首字与流结束各回调一次，字段可用', async ()
       if (expr.includes('readyState')) return {result: {value: 1}};
       if (expr.includes('len:')) {
         polls++;
-        return {result: {value: {len: polls > 1 ? 2 : 0, done: polls > 1, error: null, status: 0}}};
+        return {result: {value: {len: polls > 1 ? 2 : 0, done: polls > 1, error: null, status: 0, patch: polls > 1 ? 'hi' : ''}}};
       }
-      if (expr.includes('.text.slice(')) return {result: {value: 'hi'}};
       return {result: {value: true}};
     }
   }, {onTiming: e => events.push(e), pollMinMs: 5, pollMaxMs: 5});
@@ -129,9 +131,8 @@ test('计时探针抛错不影响主流程', async () => {
       if (expr.includes('readyState')) return {result: {value: 1}};
       if (expr.includes('len:')) {
         polls++;
-        return {result: {value: {len: polls > 1 ? 1 : 0, done: polls > 1, error: null, status: 0}}};
+        return {result: {value: {len: polls > 1 ? 1 : 0, done: polls > 1, error: null, status: 0, patch: polls > 1 ? 'z' : ''}}};
       }
-      if (expr.includes('.text.slice(')) return {result: {value: 'z'}};
       return {result: {value: true}};
     }
   }, {onTiming: () => { throw new Error('探针炸了'); }, pollMinMs: 5, pollMaxMs: 5});
@@ -152,9 +153,8 @@ test('自适应轮询：无新字时退避，有正文时回到 pollMinMs', asyn
       if (expr.includes('len:')) {
         polls++;
         const ready = polls >= 4;
-        return {result: {value: {len: ready ? 2 : 0, done: ready, error: null, status: 0}}};
+        return {result: {value: {len: ready ? 2 : 0, done: ready, error: null, status: 0, patch: ready ? 'ok' : ''}}};
       }
-      if (expr.includes('.text.slice(')) return {result: {value: 'ok'}};
       return {result: {value: true}};
     }
   }, {pollMinMs: 10, pollMaxMs: 40});

@@ -160,12 +160,12 @@ export class ChatBrowser{
        if(!firstChunkAt&&self.firstByteMs>0&&Date.now()-t0>self.firstByteMs){
         throw Object.assign(new Error('豆包工作 '+Math.round(self.firstByteMs/1000)+' 秒内没有回出首字，判为瞬时失败。'),{status:504,transient:true});
        }
-       const st=await self.cdp.send('Runtime.evaluate',{expression:`(window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}])?{len:window.__dwChats[${JSON.stringify(slot)}].text.length,done:window.__dwChats[${JSON.stringify(slot)}].done,error:window.__dwChats[${JSON.stringify(slot)}].error,status:window.__dwChats[${JSON.stringify(slot)}].status}:null`,returnByValue:true});
+       // 一次调用同时拿状态与增量正文：原先「探针 + 单独 slice」每出一段正文要两次 CDP 往返。
+       const st=await self.cdp.send('Runtime.evaluate',{expression:`(()=>{const x=window.__dwChats&&window.__dwChats[${JSON.stringify(slot)}];if(!x)return null;const t=x.text;return {len:t.length,done:x.done,error:x.error,status:x.status,patch:t.slice(${offset})};})()`,returnByValue:true});
        const v=st?.result?.value;
        if(!v)throw new Error('浏览器页面已丢失请求状态');
        if(v.len>offset){
-        const chunk=await self.cdp.send('Runtime.evaluate',{expression:`window.__dwChats[${JSON.stringify(slot)}].text.slice(${offset},${v.len})`,returnByValue:true});
-        const text=chunk?.result?.value||'';
+        const text=typeof v.patch==='string'?v.patch:'';
         if(text){
          offset+=text.length;wait=Math.max(1,self.pollMinMs);
          if(!firstChunkAt){firstChunkAt=Date.now();self.emitTiming({phase:'first-chunk',ms:firstChunkAt-t0,slot,polls:polls+1});}

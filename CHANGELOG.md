@@ -16,6 +16,7 @@
 - **`package-consistency` 的 `tag` 作用域**：断言辅助变量原在 for 循环体内，侧车校验取不到而报错；已上提到函数作用域。
 
 ### 变更
+- **正文切片合并为一次 CDP 调用**：`native/chat-browser.mjs` 原先每拍先探测 `{len,done,error,status}`，再有正文时单独发一次 `text.slice`，  每出一段正文要两次 CDP 往返，且正文被 `returnByValue` 序列化两次。改为单次 `Runtime.evaluate` 返回 `{len,done,error,status,patch}`，  `patch` 即本次增量。实测每出一次字少一次往返（第 2 拍出字 6→5，第 5 拍 9→8），首字耗时不退化。
 - **冷启与重建不再硬睡**：`native/chat-browser.mjs` 的 `sleep(6000)`/`sleep(5000)` 改为 `waitReady(maxMs)` 轮询 `document.readyState`，  就绪即返回（`readyWaitMs=6000`、`navWaitMs=5000`）。
 - **稳态轮询自适应**：恒定 `sleep(250)` 改为 `pollMinMs=25` 起步、无新内容 ×2 退避、`pollMaxMs=100` 封顶，有正文立即回 25ms。
 - **新增计时探针 `onTiming`**：`first-chunk` 与 `stream-done` 两段回调，未注入时零开销。
