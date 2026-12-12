@@ -16,7 +16,8 @@ const loopback='127.0.0.1';
 const freshNonce=()=>randomBytes(32).toString('hex');
 function portValue(v,fallback){
  const n=v===undefined||v===''?fallback:Number(v);
- if(!Number.isInteger(n)||n<1024||n>65535)throw Error('端口请使用 1024–65535 之间的整数。');
+ // 0 表示由内核分配：测试与临时环境用它可避开「先探测再监听」的端口竞态。
+ if(!Number.isInteger(n)||n<0||n>65535||(n>0&&n<1024))throw Error('端口请使用 1024–65535 之间的整数（或 0 由内核分配）。');
  return n;
 }
 async function acquireLock(paths,nonce){
@@ -46,7 +47,7 @@ export async function startGateway({env=process.env,project,client,log=console.l
  if(Number(process.versions.node.split('.')[0])<22)throw Error('请先安装 Node.js 22 或更高版本。');
  const paths=await resolveRuntime({project,env});
  const modelPort=portValue(env.DW_UPSTREAM_PORT,43861),panelPort=portValue(env.DW_PANEL_PORT,43862);
- if(modelPort===panelPort)throw Error('模型 API 与面板端口需要不同。');
+ if(modelPort===panelPort&&modelPort!==0)throw Error('模型 API 与面板端口需要不同。');
  await ensurePrivateDir(paths.state);await ensurePrivateDir(paths.tmp);
  const nonce=freshNonce(),release=await acquireLock(paths,nonce),meta=join(paths.state,'launcher-control.json');
  let app,control,metadataOwned=false,shutdown,resolveClosed;

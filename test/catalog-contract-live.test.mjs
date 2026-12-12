@@ -9,9 +9,10 @@ import {openStore} from '../native/store.mjs';
 import {normalizeSession} from '../native/services.mjs';
 import {parseCatalog} from '../native/doubao-client.mjs';
 
-const STATE_DIR = process.env.DW_STATE_DIR || '';
+// 用独立变量：DW_STATE_DIR 会改变 launcher 测试的 state 路径，污染同进程其他用例。
+const STATE_DIR = process.env.DW_LIVE_STATE_DIR || '';
 const skip = !STATE_DIR || !existsSync(STATE_DIR + '/native-vault.json')
-  ? 'DW_STATE_DIR 未指向含 native-vault.json 的目录'
+  ? 'DW_LIVE_STATE_DIR 未指向含 native-vault.json 的目录'
   : false;
 
 const ORIGIN = 'https://www.doubao.com';
