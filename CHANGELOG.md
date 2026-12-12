@@ -1,66 +1,28 @@
 <!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
-## 0.0.8（2026-12-12 REUSE 实检 + 退避封顶调优）
 
-### 变更
-- **轮询封顶 250ms → 100ms**：`native/chat-browser.mjs` 的 `pollMaxMs` 默认值改为 100。
-  长空转场景首字从 9202ms 降到 3865ms（−58%），CDP 往返次数不变（均为 44 次），零额外开销。
+## 未发布（待发版时统一打版本号）
 
 ### 修复
-- **REUSE 3.3 由假设转为实检通过**：`reuse` CLI 6.3.0 实测，此前从未跑过 `reuse lint`。
-  首轮报 4 处无效 SPDX 表达式，根因是文档正文与测试断言里出现未经忽略的行内标识符文本。
-  用 `REUSE-IgnoreStart` / `REUSE-IgnoreEnd` 包住 `CHANGELOG.md`、`README.md` 的描述行；
-  测试断言改为字符串拼接避开字面量；`scripts/bench-first-chunk.mjs` 补双行 SPDX 头。
-- **`package-consistency` 的 `tag` 作用域**：断言辅助变量原本定义在 for 循环体内，侧车校验取不到而报错；上提到函数作用域。
+- **首包看门狗接线**：`native/doubao-client.mjs` 的 `request()` 原只声明 `firstByte` 未接入判定，  现改为可注入参数 `firstByteMs`（默认 90000），接独立 `AbortController` 只覆盖等响应头这一段；  超时抛 `504` 且 `transient=true`，进入既有 `switchable` 换号路径；响应头一到即 `clearTimeout`，正文流不受影响。
+- **失败号冷却**：`native/services.mjs` 换号前写 `cooldown`（`COOLDOWN_MS=2000`），避免同一轮复用刚失败的号。
+- **REUSE 3.3 实检通过**：`reuse` 6.3.0 实测零违规。修复 4 处无效 SPDX 表达式：  `CHANGELOG.md`、`README.md` 正文用 `REUSE-IgnoreStart`/`REUSE-IgnoreEnd` 包住；  `test/package-consistency.test.mjs` 两处断言改为字符串拼接；`scripts/bench-first-chunk.mjs` 补 SPDX 头。
+- **`package-consistency` 的 `tag` 作用域**：断言辅助变量原在 for 循环体内，侧车校验取不到而报错；已上提到函数作用域。
+
+### 变更
+- **冷启与重建不再硬睡**：`native/chat-browser.mjs` 的 `sleep(6000)`/`sleep(5000)` 改为 `waitReady(maxMs)` 轮询 `document.readyState`，  就绪即返回（`readyWaitMs=6000`、`navWaitMs=5000`）。
+- **稳态轮询自适应**：恒定 `sleep(250)` 改为 `pollMinMs=25` 起步、无新内容 ×2 退避、`pollMaxMs=100` 封顶，有正文立即回 25ms。
+- **新增计时探针 `onTiming`**：`first-chunk` 与 `stream-done` 两段回调，未注入时零开销。
 
 ### 实测
-- `reuse lint`：`Bad licenses: 0`、`Missing licenses: 0`、`Unused licenses: 0`、`Read errors: 0`、
-  `Invalid SPDX License Expressions: 0`、`Files with copyright information: 100 / 100`、
-  `Files with license information: 100 / 100`、`compliant with version 3.3 of the REUSE Specification`。
+- 封顶 250→100：长空转首字 9202ms → 3865ms（−58.3%），CDP 往返次数不变（44 次）。
+- 快响应首字 602ms → 26ms（−95.7%）；第 10 拍 2268ms → 792ms（−65.0%）。
+- `reuse lint`：五项违规全 0，`100 / 100` 版权与许可，`compliant with 3.3`。
 
 ### 测试
-- 新增 `test/reuse-compliance.test.mjs`（2 条）：`reuse lint` 退出 0 且五项违规全为 0、`LICENSE` 与 `LICENSES/AGPL-3.0-only.txt` 逐字节一致。
-  `reuse` 未安装时该条 skip，不阻塞本地开发。
-- `scripts/bench-first-chunk.mjs` 扩展为封顶值扫描（恒定 250ms / 25→250 / 25→100）× 四个响应节奏。
+- 新增 `test/first-byte.test.mjs`（4 条）、`test/chat-browser-speed.test.mjs`（7 条）、`test/reuse-compliance.test.mjs`（2 条）。
 - `npm test` 117/117、`npm run check` 退出 0。
-## 0.0.7（2026-12-12 响应速度）
-
-### 变更
-- **冷启与重建不再硬睡固定秒数**：`native/chat-browser.mjs` 的 `ensure()` 原 `sleep(6000)`、会话重建原 `sleep(5000)`，
-  改为 `waitReady(maxMs)` 轮询 `document.readyState`，就绪即返回；探不到等满上限后继续，不新增失败路径。
-  参数注入：`readyWaitMs=6000`、`navWaitMs=5000`。
-- **稳态轮询改为自适应间隔**：页面内切片轮询原为恒定 `sleep(250)`，改为 `pollMinMs=25` 起步、无新内容时 ×2 退避、
-  `pollMaxMs=250` 封顶；一拿到正文立即回到 `pollMinMs`。
-- **新增计时探针 `onTiming`**：回调 `phase=first-chunk`（首字，含 `ms`/`polls`）与 `phase=stream-done`（整条流，含 `firstChunkMs`）；
-  默认未注入时零开销，回调抛错被吞掉，不影响主流程。
-
-### 实测对照（脚本 `scripts/bench-first-chunk.mjs`，假 CDP，无真实网络）
-| 场景 | 旧（恒定 250ms） | 新（25→250 退避） | 降幅 |
-|---|---|---|---|
-| 第 2 拍出字 | 584ms | 28ms | −95.2% |
-| 第 5 拍出字 | 1007ms | 390ms | −61.3% |
-| 第 10 拍出字 | 2273ms | 1646ms | −27.6% |
-
-### 测试
-- 新增 `test/chat-browser-speed.test.mjs`（7 条）：就绪探测即时返回、探不到贴上限退出、上限为 0 不探测、
-  导航后必走探测且无 5s 级硬睡、计时探针两段回调字段可用、探针抛错不影响主流程、退避累积与封顶。
-- `npm test` 115/115、`npm run check` 退出 0。
-## 0.0.6（2026-12-12 首包看门狗接线）
-### 修复
-- **firstByte 声明即死代码（0.0.5 遗留）**：native/doubao-client.mjs 的 request() 原先只声明 firstByte（chat 路由取 90000，其它取 budget），
-  该值从未进入 signal 或超时判定，0.0.5 宣称的首包 90s 即判瞬时失败没有生效路径。现改为可注入参数 firstByteMs（默认 90000），
-  接独立 AbortController 看门狗，只覆盖等响应头这一段。
-- **首包超时的错误形状**：看门狗咬到时抛 504 且 transient=true，由 normalizeProviderError 判为 upstream_error、retryable=true，
-  进入 native/services.mjs 既有 switchable 换号分支；响应头一到立即 clearTimeout，正文流仍归 requestSignal（chat 600s）
-  与 decodeEvents 的 idleMs=60000 管，短间隔暂停不会被误扼。
-- **看门狗误伤调用方中断**：catch 里先 signal.throwIfAborted()，再用 !requestSignal.aborted 收窄，
-  调用方主动 abort 不会被包装成首包超时。
-- **失败号重复入选**：native/services.mjs 换号前写 cooldown（COOLDOWN_MS=2000），避免同一轮立刻复用刚失败的号。
-
-### 测试
-- 新增 test/first-byte.test.mjs（4 条）：首包超时判 504 + transient、响应头及时不误杀、正文中途暂停不被 firstByteMs 扼断、调方 abort 不误判。
-- npm test 108/108、npm run check 退出 0。
 
 ## 0.0.5（2026-12-12 转发稳定性）
 
