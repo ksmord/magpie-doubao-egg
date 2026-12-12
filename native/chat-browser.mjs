@@ -81,7 +81,7 @@ function startScript(payload,slot){
 
 // 一个浏览器实例，串行复用。
 export class ChatBrowser{
- constructor({chromium,timeoutMs=600000,idleMs=120000}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
+ constructor({chromium,timeoutMs=600000,idleMs=120000,readyWaitMs=6000,navWaitMs=5000,pollMinMs=25,pollMaxMs=250,onTiming}={}){this.chromium=chromium;this.timeoutMs=timeoutMs;this.idleMs=idleMs;this.readyWaitMs=readyWaitMs;this.navWaitMs=navWaitMs;this.pollMinMs=pollMinMs;this.pollMaxMs=pollMaxMs;this.onTiming=onTiming;this.proc=null;this.cdp=null;this.profile=null;this.port=0;this.ready=false;this.queue=Promise.resolve();this.idleTimer=null;this.cookieSig=null;}
 
  async ensure(){
   this.cancelIdle();
@@ -97,9 +97,27 @@ export class ChatBrowser{
   await this.cdp.send('Network.enable');
   await this.cdp.send('Network.setUserAgentOverride',{userAgent:UA,platform:'Win32'});
   await this.cdp.send('Page.navigate',{url:CHAT_URL});
-  await sleep(6000);
+  // 原 sleep(6000) 硬睡：每次冷启白等 6 秒。改成就绪探测，探到即走，上限 readyWaitMs。
+  await this.waitReady(this.readyWaitMs);
   this.ready=true;
  }
+
+ // 就绪探测：document.readyState 到 interactive/complete 即返回，不再无条件硬睡固定秒数。
+ // 探不到就等满上限后继续（与旧行为一致，不新增失败路径）。
+ async waitReady(maxMs){
+  if(!maxMs||maxMs<=0)return;
+  const deadline=Date.now()+maxMs;
+  while(Date.now()<deadline){
+   try{
+    const r=await this.cdp.send('Runtime.evaluate',{expression:"(document.readyState==='interactive'||document.readyState==='complete')?1:0",returnByValue:true});
+    if(r?.result?.value===1)return;
+   }catch{}
+   await sleep(this.pollMinMs);
+  }
+ }
+
+ // 计时探针：默认空实现，零开销；只有注入 onTiming 才回调，且不干扰主流程。
+ emitTiming(ev){const f=this.onTiming;if(typeof f!=='function')return;try{f(ev);}catch{}}
 
  async setCookies(cookieHeader){
   const pairs=cookiePairs(cookieHeader);
@@ -118,7 +136,7 @@ export class ChatBrowser{
    if(sig!==this.cookieSig){
     await this.setCookies(session.cookieHeader);
     await this.cdp.send('Page.navigate',{url:CHAT_URL});
-    await sleep(5000);
+    await this.waitReady(this.navWaitMs);
     this.cookieSig=sig;
    }
    const slot='c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -131,6 +149,9 @@ export class ChatBrowser{
    const stream=new ReadableStream({
     async start(controller){
      const encoder=new TextEncoder();let offset=0;
+     // 自适应轮询：无新内容时 25ms 起、×2 退避到 250ms 封顶；一有正文立即回 25ms。
+     // 原为恒定 sleep(250)：首字最多白等 250ms，整条流每秒只看 4 次。
+     const t0=Date.now();let firstChunkAt=0,wait=Math.max(1,self.pollMinMs),polls=0;
      try{
       for(;;){
        if(signal?.aborted)throw new Error('已取消');
@@ -141,15 +162,22 @@ export class ChatBrowser{
        if(v.len>offset){
         const chunk=await self.cdp.send('Runtime.evaluate',{expression:`window.__dwChats[${JSON.stringify(slot)}].text.slice(${offset},${v.len})`,returnByValue:true});
         const text=chunk?.result?.value||'';
-        if(text){offset+=text.length;controller.enqueue(encoder.encode(text));}
+        if(text){
+         offset+=text.length;wait=Math.max(1,self.pollMinMs);
+         if(!firstChunkAt){firstChunkAt=Date.now();self.emitTiming({phase:'first-chunk',ms:firstChunkAt-t0,slot,polls:polls+1});}
+         controller.enqueue(encoder.encode(text));
+        }
        }
        if(v.done){
         if(v.error)throw new Error(v.error);
         break;
        }
-       await sleep(250);
+       // 本拍无新字 -> 退避；拿到正文的分支会把 wait 重置回 pollMinMs。
+       await sleep(wait);
+       wait=Math.min(Math.max(1,self.pollMaxMs),wait*2);
       }
       controller.close();
+      self.emitTiming({phase:'stream-done',ms:Date.now()-t0,slot,polls,firstChunkMs:firstChunkAt?firstChunkAt-t0:0});
      }catch(e){controller.error(e);}
      finally{finish();await self.release(slot).catch(()=>{});}
     },

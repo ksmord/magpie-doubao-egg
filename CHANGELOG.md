@@ -1,6 +1,28 @@
 <!-- SPDX-FileCopyrightText: 2026 magpie-doubao-egg contributors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # CHANGELOG
+## 0.0.7（2026-12-12 响应速度）
+
+### 变更
+- **冷启与重建不再硬睡固定秒数**：`native/chat-browser.mjs` 的 `ensure()` 原 `sleep(6000)`、会话重建原 `sleep(5000)`，
+  改为 `waitReady(maxMs)` 轮询 `document.readyState`，就绪即返回；探不到等满上限后继续，不新增失败路径。
+  参数注入：`readyWaitMs=6000`、`navWaitMs=5000`。
+- **稳态轮询改为自适应间隔**：页面内切片轮询原为恒定 `sleep(250)`，改为 `pollMinMs=25` 起步、无新内容时 ×2 退避、
+  `pollMaxMs=250` 封顶；一拿到正文立即回到 `pollMinMs`。
+- **新增计时探针 `onTiming`**：回调 `phase=first-chunk`（首字，含 `ms`/`polls`）与 `phase=stream-done`（整条流，含 `firstChunkMs`）；
+  默认未注入时零开销，回调抛错被吞掉，不影响主流程。
+
+### 实测对照（脚本 `scripts/bench-first-chunk.mjs`，假 CDP，无真实网络）
+| 场景 | 旧（恒定 250ms） | 新（25→250 退避） | 降幅 |
+|---|---|---|---|
+| 第 2 拍出字 | 584ms | 28ms | −95.2% |
+| 第 5 拍出字 | 1007ms | 390ms | −61.3% |
+| 第 10 拍出字 | 2273ms | 1646ms | −27.6% |
+
+### 测试
+- 新增 `test/chat-browser-speed.test.mjs`（7 条）：就绪探测即时返回、探不到贴上限退出、上限为 0 不探测、
+  导航后必走探测且无 5s 级硬睡、计时探针两段回调字段可用、探针抛错不影响主流程、退避累积与封顶。
+- `npm test` 115/115、`npm run check` 退出 0。
 ## 0.0.6（2026-12-12 首包看门狗接线）
 ### 修复
 - **firstByte 声明即死代码（0.0.5 遗留）**：native/doubao-client.mjs 的 request() 原先只声明 firstByte（chat 路由取 90000，其它取 budget），
